@@ -1,0 +1,20 @@
+{
+  "name": "suto-desktop",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "check": "svelte-check --tsconfig ./tsconfig.json",
+    "build": "vite build",
+    "desktop:build": "tauri build --no-bundle"
+  },
+  "devDependencies": {
+    "@sveltejs/vite-plugin-svelte": "^6.2.1",
+    "@tauri-apps/cli": "^2.9.0",
+    "svelte": "^5.43.0",
+    "svelte-check": "^4.3.0",
+    "typescript": "~5.9.3",
+    "vite": "^7.2.0"
+  }
+}

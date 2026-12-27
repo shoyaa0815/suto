@@ -2,7 +2,48 @@
 
 ## Supported interfaces
 
-The CLI is an Automation command interface. `main.py voice`, chat fallback,
+`python3 main.py` starts the Tauri desktop, local API, and automation worker
+as separate child processes. Desktop Chat submits text runs through the native
+bridge to the local API and polls for the result. Choose an installed model
+and any allowed tools underneath the message editor. Desktop saves the tool
+selection across messages and restarts. Each run uses the available tools
+selected when the message is sent.
+The launcher starts the worker after API initialization
+finishes so the two services can open a fresh database in sequence.
+Build the desktop binary with
+`npm run desktop:build --prefix desktop` after installing desktop dependencies
+as described in the [README](../README.md#installation). The launcher starts the
+release binary from the repository's default Cargo target directory.
+
+Closing the desktop window leaves API and worker processes running. Ctrl+C or
+SIGTERM requests a graceful stop from the launcher-owned processes. The
+launcher kills any remaining process after a shared 15-second grace period.
+Startup and child failures are reported in the terminal. Other children
+continue running, and the launcher exits with status 1 if it observed a
+failure. A separately started API or worker keeps its own lifecycle and is
+subject to the existing port or database lock checks.
+
+**Settings → Run** starts or checks the model server and SearXNG together.
+For a loopback HTTP Ollama configuration, the API starts `ollama serve` from
+PATH and waits for the model list. The API stops the Ollama process it started
+during shutdown. Install models with `ollama pull` and use Run to reload the
+list. Other providers use the model in the host runtime configuration.
+
+`./setup.sh` prepares the desktop dependencies and provisions SearXNG on Linux.
+It uses a working JSON search endpoint or creates the local `suto-searxng`
+container, pulling its image only when missing. The generated settings are
+stored in the ignored `data/searxng/` directory. Setup can be rerun after an
+error and reuses an existing container. For loopback HTTP Ollama it downloads
+the configured model when missing and stops any temporary Ollama server it started.
+
+SearXNG must answer JSON requests at `http://localhost:8080/search`.
+Include `json` in its `search.formats`. The desktop uses a running instance
+when available. Otherwise, Run starts an existing non-privileged Docker container
+named `suto-searxng` using `searxng/searxng:latest` on the local Docker daemon,
+with `127.0.0.1:8080` as its sole published port. The container retains its
+host-managed lifecycle. See [SearXNG container setup](https://docs.searxng.org/admin/installation-docker.html).
+
+`python3 main.py cli` opens the Automation command interface. `main.py voice`, chat fallback,
 personal task/reminder commands, chat Skill routing and the saved-chat dashboard
 are retired. Legacy modules and stored personal data remain for compatibility;
 opening the CLI starts no personal delivery loop.
@@ -22,6 +63,10 @@ Routes:
 | Method | Path | Purpose |
 | --- | --- | --- |
 | GET | `/health` | Process health (`{"status":"ok"}`) |
+| GET | `/desktop/models` | Provider, default model, installed Ollama model list and server status |
+| POST | `/desktop/start` | Start and check both Chat services, returning each service's status |
+| POST | `/desktop/ollama/start` | Start configured loopback Ollama and return the model list |
+| POST | `/desktop/search/test` | Perform a fixed SearXNG test query |
 | POST | `/runs` | Start a run; JSON `{"message":"...","session_id":"...","skills":["research"]}` |
 | GET | `/runs/{run_id}` | Status and final result when available |
 | GET | `/runs/{run_id}/events` | SSE trace stream; supports `Last-Event-ID` |
@@ -29,7 +74,12 @@ Routes:
 
 Only `message` is required. Requests are limited to 16 KiB, messages to 8,000
 characters, and at most eight registry Skill names. Unknown fields and unknown
-Skills are rejected. A new request without `session_id` creates a session in the
+Skills are rejected. Optional `model` selects an installed Ollama chat model for
+that run. Optional `web_tools` selects a subset of `search_web`, `fetch_url`,
+and `research`. Optional `web_search: false` disables all three tools for that
+run. Desktop Chat sends `tools` as its explicit allowlist for the current run.
+It accepts the three web tools and `get_current_datetime`. An empty list
+sends the message without tools. A new request without `session_id` creates a session in the
 existing SQLite conversation tables. A supplied session must belong to the
 local API identity. API sessions are separate from CLI sessions. The final
 response includes `session_id`, text, status, and token usage. Failed and
@@ -298,7 +348,7 @@ venv/bin/python main.py worker
 This foreground process runs until SIGINT (Ctrl-C) or SIGTERM. It loads `.env`
 through the normal entry point and uses `SUTO_DB_PATH` (default `data/suto.db`),
 the shared runtime configuration and persisted operational limits. Start
-the CLI separately with `venv/bin/python main.py`; both processes must use the
+the CLI separately with `venv/bin/python main.py cli`; both processes must use the
 same database and configuration paths. The worker needs no user identity, conversation, chat input,
 or Dashboard. It owns scheduling, job claims, AgentRuntime execution, retries,
 recovery and durable results/notifications. Opening or closing a CLI session

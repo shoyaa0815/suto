@@ -12,6 +12,11 @@ class AgentRequest:
     metadata: dict[str, Any] = field(default_factory=dict)
     active_skills: tuple[str, ...] = ()
     run_id: str | None = None
+    model: str | None = None
+    web_search: bool = True
+    use_tools: bool = True
+    web_tools: frozenset[str] | None = None
+    selected_tools: frozenset[str] | None = None
 
 
 @dataclass(frozen=True)

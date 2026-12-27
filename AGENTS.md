@@ -1,27 +1,32 @@
 # AGENTS.md
 
 Applies repository-wide. Suto is a Python 3.12+ local-first assistant with one
-`agent` mode. The CLI is the supported interface. Discord and LINE
+`agent` mode. `main.py` launches the Desktop app, local API, and automation
+worker by default. `main.py cli` opens the Automation CLI. Discord and LINE
 integrations have been retired and are outside the current product scope; do not
 implement or restore them unless the user explicitly reopens that work.
 
 ## Commands
 
 ```bash
-python3 -m venv venv
-venv/bin/pip install -r requirements.txt
+./setup.sh
 venv/bin/python main.py
+venv/bin/python main.py cli
+venv/bin/python main.py api
 venv/bin/python main.py worker
 venv/bin/python main.py settings
 venv/bin/pytest -q
 ```
 
-Run focused tests while developing, then the full suite for shared changes.
+See `README.md` for Python-only installation. Run focused tests while developing,
+then the full suite for shared changes.
 
 ## Repository map
 
 - `main.py`, `application/`: dispatch, modes, configuration, and language handling.
+  `application/launcher.py` owns the Desktop, local API, and worker processes.
   `application/worker.py` owns standalone automation process startup/shutdown.
+- `desktop/`, `interfaces/api/`: Tauri Desktop client and loopback API.
 - `ai/`, `tools/`: provider calls, prompting, execution, and assistant tools.
   In `ai/`, `executor.py` is the stable lifecycle façade; `execution/` owns
   policy/context preparation, model/tool rounds, and limits; `tooling/` owns
@@ -38,7 +43,7 @@ Run focused tests while developing, then the full suite for shared changes.
 
 ## Infrastructure architecture
 
-Deployment is host-managed Python; no container or cloud infrastructure is defined.
+Suto runs on the local host. Desktop setup can provision SearXNG in local Docker.
 
 ```mermaid
 flowchart LR
@@ -47,10 +52,12 @@ flowchart LR
     end
     subgraph Host[Suto host]
         Main[main.py]
+        Desktop[Tauri Desktop]
+        API[Loopback API]
         CLI[Plain CLI]
         AI[AI executor + tools]
         Service[Assistant services]
-        Worker[Automation + delivery workers]
+        Worker[Automation worker]
         DB[(SQLite)]
         Lock[Advisory locks]
         Backup[(Backups)]
@@ -60,6 +67,8 @@ flowchart LR
         Web[Web / search]
     end
     T --> Main --> CLI --> AI
+    Main --> Desktop --> API --> AI
+    Main --> API
     AI <--> Provider
     AI --> Web
     AI --> Service <--> DB
@@ -73,9 +82,9 @@ flowchart LR
   `data/suto.db`.
 - SQLite, WAL, locks, and active backups belong on one durable host filesystem;
   they are not a multi-host coordination mechanism.
-- One advisory-lock owner runs automation for a database through `main.py worker`,
-  independently of CLI sessions. The CLI owns local notification presentation
-  and personal reminder delivery.
+- One advisory-lock owner runs automation for a database. The Desktop launcher
+  starts the worker, and `main.py worker` starts it independently. The CLI
+  presents local automation notifications.
 - AI, search, fetch, and platform integrations cross a network trust boundary.
   See `docs/operations.md` for migration, recovery, backup, and worker semantics.
 

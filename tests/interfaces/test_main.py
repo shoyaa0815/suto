@@ -7,7 +7,8 @@ from main import _parse_args
 @pytest.mark.parametrize(
     ("args", "expected"),
     [
-        ([], ("cli", "agent")),
+        ([], ("desktop", "agent")),
+        (["cli"], ("cli", "agent")),
         (["setting"], ("setting", "agent")),
         (["api"], ("api", "agent")),
         (["settings"], ("setting", "agent")),
@@ -23,15 +24,27 @@ def test_parse_args_accepts_public_entrypoints(args, expected):
     [["chat", "cli"], ["agent", "cli"], ["home"], ["voice"], ["web"], ["setting", "extra"], ["worker", "extra"]],
 )
 def test_parse_args_rejects_removed_entrypoints(args):
-    with pytest.raises(SystemExit, match=r"usage: python3 main.py \[settings\|setting\|api\|worker\]"):
+    with pytest.raises(SystemExit, match=r"usage: python3 main.py \[cli\|settings\|setting\|api\|worker\]"):
         _parse_args(args)
+
+
+def test_main_defaults_to_desktop_launcher(monkeypatch):
+    from application import launcher
+
+    monkeypatch.setattr(main_module.sys, "argv", ["main.py"])
+    monkeypatch.setattr(launcher, "run", lambda: 1)
+
+    with pytest.raises(SystemExit) as exit_info:
+        main_module.main()
+
+    assert exit_info.value.code == 1
 
 
 def test_main_starts_the_automation_cli_in_agent_mode(monkeypatch):
     import interfaces.cli as cli
 
     calls = []
-    monkeypatch.setattr(main_module.sys, "argv", ["main.py"])
+    monkeypatch.setattr(main_module.sys, "argv", ["main.py", "cli"])
     monkeypatch.setattr(cli, "run", calls.append)
 
     main_module.main()
@@ -78,7 +91,7 @@ def test_main_dispatches_worker(monkeypatch):
 def test_mcp_startup_diagnostic_names_trust_boundary_without_secrets(monkeypatch, capsys):
     import interfaces.cli as cli
 
-    monkeypatch.setattr(main_module.sys, "argv", ["main.py"])
+    monkeypatch.setattr(main_module.sys, "argv", ["main.py", "cli"])
     monkeypatch.setattr(cli, "run", lambda mode: None)
     monkeypatch.setenv("SUTO_MCP_CONFIG", "/private/mcp.yaml")
     main_module.main()

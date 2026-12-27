@@ -108,10 +108,20 @@ def _dedup_by_domain(results: list[dict]) -> list[dict]:
 
 async def _query_searxng(session: aiohttp.ClientSession, query: str) -> dict:
     async with session.get(
-        SEARXNG_URL, params={"q": query, "format": "json"}, headers=HEADERS
+        SEARXNG_URL, params={"q": query, "format": "json"}, headers=HEADERS,
+        allow_redirects=False,
     ) as response:
         response.raise_for_status()
-        return await response.json()
+        data = await response.json()
+        if not isinstance(data, dict) or not isinstance(data.get("results"), list):
+            raise ValueError("Invalid SearXNG response")
+        return data
+
+
+async def check_searxng() -> None:
+    """Check that the configured search endpoint accepts JSON searches."""
+    async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=8)) as session:
+        await _query_searxng(session, "SearXNG")
 
 
 async def search_web(query: str, max_results: int | None = None) -> str:
