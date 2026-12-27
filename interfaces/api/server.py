@@ -12,6 +12,7 @@ from aiohttp import web
 from agent import AgentRequest, AgentResult
 from ai import execute_local_ai
 from application.configuration import load_settings
+from application.modes import DESKTOP_CHAT_TOOLS, WEB_TOOL_NAMES
 from application.runtime_configuration import load_runtime_settings
 from application.automation import AutomationService, JobService, ScheduleService
 from assistant import AssistantContext
@@ -21,6 +22,7 @@ from workflows.storage.redaction import redact_text
 from workflows.storage.store import JobStore
 from workflows.storage.runs import SessionBusyError, TERMINAL
 
+from .desktop import DesktopSettings, SettingsError, search_status
 from .runtime import add_runtime_routes, runtime_errors
 
 
@@ -99,24 +101,56 @@ async def local_guard(request: web.Request, handler):
     return response
 
 
-async def _body(request: web.Request) -> tuple[str, str | None, tuple[str, ...] | None]:
+@dataclass(frozen=True)
+class RunInput:
+    message: str
+    session_id: str | None
+    skills: tuple[str, ...] | None
+    model: str | None
+    web_search: bool
+    web_tools: frozenset[str] | None
+    tools: frozenset[str] | None
+
+
+def _tool_selection(value: object, allowed: frozenset[str]) -> frozenset[str] | None:
+    if value is None:
+        return None
+    if (not isinstance(value, list) or len(value) > len(allowed)
+            or any(not isinstance(name, str) or name not in allowed for name in value)):
+        raise _bad_request()
+    return frozenset(value)
+
+
+async def _body(request: web.Request) -> RunInput:
     try:
         body = await request.json()
     except (json.JSONDecodeError, UnicodeDecodeError, ValueError):
         raise _bad_request() from None
-    if not isinstance(body, dict) or set(body) - {"message", "session_id", "skills"}:
+    if not isinstance(body, dict) or set(body) - {
+        "message", "session_id", "skills", "model", "web_search", "web_tools", "tools",
+    }:
         raise _bad_request()
     message = body.get("message")
     session_id = body.get("session_id")
     skills = body.get("skills")
+    model = body.get("model")
+    web_search = body.get("web_search", True)
     if (
         not isinstance(message, str) or not message.strip() or len(message) > 8000
         or (session_id is not None and (not isinstance(session_id, str) or len(session_id) > 64))
         or (skills is not None and (not isinstance(skills, list) or len(skills) > 8
         or any(not isinstance(name, str) or len(name) > 64 for name in skills)))
+        or (model is not None and (not isinstance(model, str) or not model.strip()
+                                   or len(model) > 256 or "\x00" in model))
+        or not isinstance(web_search, bool)
     ):
         raise _bad_request()
-    return message.strip(), session_id, tuple(skills) if skills is not None else None
+    web_tools = _tool_selection(body.get("web_tools"), WEB_TOOL_NAMES)
+    tools = _tool_selection(body.get("tools"), DESKTOP_CHAT_TOOLS)
+    return RunInput(
+        message.strip(), session_id, tuple(skills) if skills is not None else None,
+        model, web_search and (web_tools is None or bool(web_tools)), web_tools, tools,
+    )
 
 
 def _trace_rows(state: dict, run: Run) -> list[dict]:
@@ -157,6 +191,7 @@ def _public_event(row: dict) -> dict:
 def create_app(*, database_path=None, store=None, executor=execute_local_ai):
     """Create one in-process local API; tests may inject a store or fake executor."""
     runtime = load_runtime_settings()
+    desktop = DesktopSettings(runtime)
     profile = load_settings().profile
     store = store or JobStore(database_path or os.environ.get("SUTO_DB_PATH", "data/suto.db"))
     store.recover_interrupted_runs()
@@ -179,7 +214,20 @@ def create_app(*, database_path=None, store=None, executor=execute_local_ai):
         return web.json_response({"status": "ok"})
 
     async def create_run(request):
-        message, session_id, selected = await _body(request)
+        options = await _body(request)
+        message, session_id, selected = options.message, options.session_id, options.skills
+        model = options.model
+        use_tools = True
+        if model is not None:
+            try:
+                use_tools = await desktop.model_supports_tools(model)
+            except SettingsError as error:
+                return error.response()
+            requested_tools = options.web_search if options.tools is None else bool(options.tools)
+            if requested_tools and not use_tools:
+                return SettingsError(
+                    "This model does not support tools. Clear the tools or select another model.", 400,
+                ).response()
         if session_id is None:
             session = state["sessions"].resume(user.id, INTERFACE, uuid4().hex)
         else:
@@ -216,7 +264,9 @@ def create_app(*, database_path=None, store=None, executor=execute_local_ai):
                 history = state["sessions"].before_prompt(session.id, user.id)
                 state["sessions"].append(session.id, user.id, "user", message)
                 agent_request = AgentRequest(
-                    message, session_id=session.id, active_skills=selected, run_id=run.id
+                    message, session_id=session.id, active_skills=selected, run_id=run.id,
+                    model=model, use_tools=use_tools, web_search=options.web_search,
+                    web_tools=options.web_tools, selected_tools=options.tools,
                 )
 
                 def on_event(event):
@@ -340,6 +390,10 @@ def create_app(*, database_path=None, store=None, executor=execute_local_ai):
             await asyncio.gather(*tasks, return_exceptions=True)
 
     app.router.add_get("/health", health)
+    app.router.add_get("/desktop/models", desktop.models)
+    app.router.add_post("/desktop/start", desktop.start_services)
+    app.router.add_post("/desktop/ollama/start", desktop.start_ollama)
+    app.router.add_post("/desktop/search/test", search_status)
     app.router.add_post("/runs", create_run)
     app.router.add_get("/runs/{run_id}", get_run)
     app.router.add_get("/runs/{run_id}/events", events)
@@ -349,10 +403,16 @@ def create_app(*, database_path=None, store=None, executor=execute_local_ai):
         schedules=ScheduleService(store, runtime=runtime),
     )
     app.on_cleanup.append(cleanup)
+    app.on_cleanup.append(desktop.close)
     return app
 
 
-def run(mode="agent"):
+def run(mode="agent", *, init_fd: int | None = None):
     if mode != "agent":
         raise ValueError("API supports agent mode only")
-    web.run_app(create_app(), host=HOST, port=PORT, access_log=None)
+    try:
+        app = create_app()
+    finally:
+        if init_fd is not None:
+            os.close(init_fd)
+    web.run_app(app, host=HOST, port=PORT, access_log=None)

@@ -63,12 +63,11 @@ venv/bin/pytest -q -rs
 
 The required command **fails** if Bubblewrap or namespaces are unavailable.
 Normal full-suite runs may report these integration tests as skipped; those
-skips provide no confinement evidence. `.github/workflows/mcp-namespace.yml`
-runs the required command on Ubuntu 22.04 with checksum-pinned Bubblewrap 0.11.1,
-without test exclusions or namespace
-policy overrides. A host that denies user namespaces must report failure and be
-replaced with a supported runner; do not relax the launcher or disable the tests.
-This checkout has no passing CI evidence until that workflow actually runs.
+skips provide no confinement evidence. The GitHub Actions workflow
+`.github/workflows/mcp-namespace.yml` is temporarily manual-only. It runs the
+required command on Ubuntu 22.04 with checksum-pinned Bubblewrap 0.11.1 and
+requires all namespace assertions to pass. A host that denies user namespaces
+must report failure and be replaced with a supported runner.
 
 Fixture manifests enumerate a small test runtime explicitly; test-only dependency
 enumeration is never available to a server or production launcher. The fixture

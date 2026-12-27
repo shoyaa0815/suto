@@ -1,3 +1,5 @@
+from contextvars import ContextVar
+
 import aiohttp
 
 from llm.router import ModelRouter
@@ -9,12 +11,15 @@ from .ollama import OllamaProvider
 from .openai_compatible import OpenAICompatibleProvider
 
 
+selected_ollama_model: ContextVar[str | None] = ContextVar("selected_ollama_model", default=None)
+
+
 def build_provider(*, session: aiohttp.ClientSession | None = None) -> ChatModelProvider:
     name = config.AI_PROVIDER.casefold().replace("_", "-")
     if name == "ollama":
         return OllamaProvider(
             config.AI_BASE_URL,
-            config.AI_MODEL,
+            selected_ollama_model.get() or config.AI_MODEL,
             config.AI_TEMPERATURE,
             session=session,
         )

@@ -4,12 +4,17 @@
 /spec.md
 __pycache__/
 venv/
+/desktop/node_modules/
+/desktop/dist/
+/desktop/src-tauri/target/
+/desktop/src-tauri/gen/
 data/*.db
 data/*.db-shm
 data/*.db-wal
 data/*.db.worker.lock
 data/*.db.migration.lock
 data/backups/
+/data/searxng/
 
 # Personal AI coding agnet files
 .agents/

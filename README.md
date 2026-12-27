@@ -1,5 +1,7 @@
 # Suto
 
+![Pip, the Suto mascot, waving](docs/pip.png)
+
 Suto is a local-first AI automation runtime for durable Jobs, reusable
 Automations and Schedules. Submit and inspect work through the CLI or Runtime
 API; a standalone Worker executes it under workspace, permission and approval
@@ -7,7 +9,24 @@ controls, with results and notifications persisted in SQLite.
 
 ## Installation
 
-Python 3.12 or newer is required.
+On Linux, run this from a fresh clone to prepare the desktop and its local services:
+
+```bash
+./setup.sh
+```
+
+Setup needs Python 3.12+ with `venv`. For a first desktop build, install Node.js
+22.12+, Rust, and the [Tauri Linux system dependencies](https://v2.tauri.app/start/prerequisites/#linux).
+Docker with access to the local daemon is needed if SearXNG is unavailable.
+Install Ollama if setup needs to start a local Ollama server or download a model.
+
+Setup reuses installed Python packages and an existing desktop build. It uses a
+running SearXNG instance if it accepts JSON requests, or prepares and starts the
+local `suto-searxng` container. For a loopback HTTP Ollama provider, setup pulls
+the configured model only if Ollama does not already have it. To use your own
+model or provider, set the runtime configuration below before running setup.
+
+For a Python-only install, run:
 
 ```bash
 python3 -m venv venv
@@ -46,22 +65,39 @@ YAML runtime fields override environment fallbacks; secrets remain environment o
 
 ## Usage
 
-Activate the virtual environment, then start Suto:
+After setup, start the desktop, local API, and automation worker:
 
 ```bash
-source venv/bin/activate
-python3 main.py
-python3 main.py settings
-python3 main.py api
+venv/bin/python main.py
 ```
 
-Run automation in a separate terminal or host-managed service:
+Use **Settings → Run** to start Ollama and bring the configured SearXNG
+service online. In **Chat**, choose an installed model and open **Tools** to
+choose what the model may use for the message you are composing. Desktop saves
+your tool selection and reuses it until you change it. The conversation stays open
+until you start a new chat or close the window.
+
+Suto uses SearXNG at `http://localhost:8080/search` with the JSON format enabled.
+**Run** can start a preconfigured `suto-searxng` container on the local Docker
+daemon when needed. See [desktop service setup](docs/operations.md#supported-interfaces)
+and the
+[SearXNG search API documentation](https://docs.searxng.org/dev/search_api.html).
+
+Closing the window leaves the services running in the terminal. Ctrl+C stops
+the processes started by the launcher and any Ollama process started from Settings.
+After changing the desktop UI or Rust code, rebuild with `npm run desktop:build --prefix desktop`.
+
+Run each existing interface or service independently with its command:
 
 ```bash
+venv/bin/python main.py cli
+venv/bin/python main.py settings
+venv/bin/python main.py api
 venv/bin/python main.py worker
 ```
 
-The worker runs jobs and schedules without a chat session. The CLI submits and
+The worker can also run as a host-managed service. It runs jobs and schedules
+without a chat session. The CLI submits and
 manages work through the same `SUTO_DB_PATH`; closing the CLI leaves the worker
 running. Stop the worker with Ctrl-C or SIGTERM. Interrupted jobs can be resumed
 after restart. See [worker lifecycle](docs/operations.md#database-and-worker-lifecycle)

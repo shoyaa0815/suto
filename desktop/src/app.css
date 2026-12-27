@@ -1,0 +1,77 @@
+:root {
+  color-scheme: dark;
+  --suto-red: #912c40;
+  --suto-red-hover: #aa374b;
+  --suto-on-red: #fff1f3;
+  --suto-focus: #f597a5;
+  --suto-line: #50383f;
+  --suto-muted: #cbb8be;
+  font-family: Arial, sans-serif;
+  color: #e3e3e3;
+  background: #1b1b1b;
+  font-synthesis: none;
+}
+
+* { box-sizing: border-box; }
+body { margin: 0; }
+button { font: inherit; color: inherit; cursor: pointer; border: 0; }
+button:focus-visible { outline: 2px solid var(--suto-focus); outline-offset: 4px; }
+
+.topbar { display: flex; align-items: center; height: 80px; padding: 0 22px; }
+.brand { padding: 0; background: transparent; font-size: 29px; letter-spacing: -1px; }
+.sidebar { position: fixed; inset: 80px auto 0 0; width: 280px; padding: 4px 12px 0 0; }
+.sidebar nav { display: flex; flex-direction: column; gap: 5px; }
+.nav-item {
+  min-height: 42px;
+  border-radius: 0 24px 24px 0;
+  background: transparent;
+  color: #c4c7c5;
+  padding: 10px 24px;
+  text-align: start;
+  font-size: 15px;
+}
+.nav-item:hover { background: #ffffff09; }
+.nav-item[aria-current="page"] { background: var(--suto-red); color: var(--suto-on-red); }
+.nav-item:focus-visible { outline-offset: -3px; }
+
+main {
+  min-height: calc(100dvh - 80px);
+  margin-left: 298px;
+  padding: 24px 26px 48px;
+  border-radius: 22px 22px 0 0;
+  background: #121212;
+}
+.page-heading { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 18px; margin-bottom: 32px; }
+h1, h2 { margin: 0; font-weight: 400; }
+h1 { font-size: 28px; line-height: 1.5; }
+.preview { display: grid; gap: 12px; padding: 24px; border-radius: 15px; background: #202020; }
+.preview p { margin: 0; color: #c4c7c5; }
+select {
+  background: #29232a;
+  color: inherit;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid #675460;
+  font: inherit;
+}
+select:focus-visible, textarea:focus-visible, input:focus-visible {
+  outline: 2px solid var(--suto-focus);
+  outline-offset: 3px;
+}
+
+@media (max-width: 960px) {
+  .sidebar { width: 216px; }
+  main { margin-left: 230px; }
+}
+
+@media (max-width: 680px) {
+  .topbar { height: 66px; padding: 0 16px; }
+  .sidebar { position: static; width: auto; padding: 4px 16px 14px; }
+  .sidebar nav { flex-direction: row; flex-wrap: wrap; }
+  .nav-item { min-height: 38px; padding: 7px 12px; border-radius: 24px; font-size: 14px; }
+  main { min-height: calc(100dvh - 122px); margin: 0 9px; padding: 20px 16px; }
+  .page-heading { margin-bottom: 22px; }
+  h1 { font-size: 24px; }
+}
+
+main.chat-page { padding-block: 0; }

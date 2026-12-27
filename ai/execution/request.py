@@ -5,7 +5,7 @@ from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
 from application.language import ReplyLanguage, choose_reply_language
-from application.modes import get_mode_policy
+from application.modes import WEB_TOOL_NAMES, get_mode_policy
 from assistant.context import AssistantContext
 from context import ContextManager
 from mcp_integration.config import MCPConfig
@@ -158,6 +158,10 @@ def prepare_request(
     active_skills: tuple[str, ...] = (),
     skill_registry: SkillRegistry | None = None,
     mcp_tools: dict[str, "MCPTool"] | None = None,
+    web_search: bool = True,
+    use_tools: bool = True,
+    web_tools: frozenset[str] | None = None,
+    selected_tools: frozenset[str] | None = None,
 ) -> PreparedRequest:
     skills = (skill_registry or builtin_registry()).active(active_skills)
     policy = get_mode_policy(mode)
@@ -175,6 +179,14 @@ def prepare_request(
     if native_tools & permitted_mcp:
         raise ValueError("MCP tool name collides with a native tool")
     allowed_tools = native_tools | permitted_mcp
+    if not web_search:
+        allowed_tools -= WEB_TOOL_NAMES
+    elif web_tools is not None:
+        allowed_tools -= WEB_TOOL_NAMES - web_tools
+    if selected_tools is not None:
+        allowed_tools &= selected_tools
+    if not use_tools:
+        allowed_tools = frozenset()
     for skill in skills:
         if skill.allowed_tools is not None:
             allowed_tools &= frozenset(skill.allowed_tools)

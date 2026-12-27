@@ -6,6 +6,8 @@ PUBLIC_MODES = ("agent",)
 # Parked until clarification state can be persisted and resumed across
 # interfaces. The implementation remains available internally for that work.
 CLARIFICATIONS_ENABLED = False
+WEB_TOOL_NAMES = frozenset({"search_web", "fetch_url", "research"})
+DESKTOP_CHAT_TOOLS = WEB_TOOL_NAMES | {"get_current_datetime"}
 
 ASSISTANT_TOOLS = frozenset(
     {

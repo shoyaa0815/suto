@@ -6,8 +6,10 @@ DEFAULT_MODE = "agent"
 
 
 def _parse_args(args: list[str]) -> tuple[str, str]:
-    usage = "usage: python3 main.py [settings|setting|api|worker]"
+    usage = "usage: python3 main.py [cli|settings|setting|api|worker]"
     if not args:
+        return "desktop", DEFAULT_MODE
+    if args == ["cli"]:
         return "cli", DEFAULT_MODE
     if args in (["settings"], ["setting"]):
         return "setting", DEFAULT_MODE
@@ -20,6 +22,16 @@ def _parse_args(args: list[str]) -> tuple[str, str]:
 
 def main():
     name, mode = _parse_args(sys.argv[1:])
+
+    if name == "desktop":
+        from application.launcher import run
+
+        raise SystemExit(run())
+
+    if name == "api":
+        from application.launcher import API_INIT_FD
+
+        init_fd = os.environ.pop(API_INIT_FD, None)
 
     from dotenv import load_dotenv
 
@@ -35,6 +47,10 @@ def main():
         from application.worker import run
     else:
         from interfaces.api import run
+
+        if init_fd is not None:
+            run(mode, init_fd=int(init_fd))
+            return
     run(mode)
 
 

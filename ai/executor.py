@@ -30,9 +30,10 @@ from .models import (
     ToolEventCallback,
 )
 from .progress import RequestProgress
+from .providers.factory import selected_ollama_model
 from skills import SkillRegistry
 from .tooling.assembly import build_runtime_tools
-from mcp_integration import MCPManager, load_mcp_config
+from mcp_integration import MCPConfig, MCPManager, load_mcp_config
 
 
 __all__ = [
@@ -110,21 +111,22 @@ async def execute_local_ai(
         return build_result(reason, status="blocked", error=reason,
                             error_code=ErrorCode.QUOTA_EXCEEDED)
 
-    try:
-        mcp_config = load_mcp_config()
-    except ValueError:
-        outcome = "invalid MCP configuration"
-        await progress.emit("finished", outcome)
-        text = (
-            "การตั้งค่า MCP ไม่ถูกต้อง กรุณาตรวจสอบไฟล์การตั้งค่า"
-            if (reply_language or choose_reply_language(prompt)).code == "th"
-            else "MCP configuration is invalid. Check the configuration file."
+    mcp_config = MCPConfig()
+    if request.use_tools and request.selected_tools is None:
+        try:
+            mcp_config = load_mcp_config()
+        except ValueError:
+            outcome = "invalid MCP configuration"
+            await progress.emit("finished", outcome)
+            text = (
+                "การตั้งค่า MCP ไม่ถูกต้อง กรุณาตรวจสอบไฟล์การตั้งค่า"
+                if (reply_language or choose_reply_language(prompt)).code == "th"
+                else "MCP configuration is invalid. Check the configuration file."
+            )
+            return build_result(text, status="failed", error=outcome)
+        mcp_config = eligible_mcp_config(
+            mcp_config, execution_context, request.active_skills, skill_registry
         )
-        return build_result(text, status="failed", error=outcome)
-
-    mcp_config = eligible_mcp_config(
-        mcp_config, execution_context, request.active_skills, skill_registry
-    )
     mcp_manager = MCPManager(mcp_config)
     try:
         await mcp_manager.start()
@@ -140,10 +142,17 @@ async def execute_local_ai(
             active_skills=request.active_skills,
             skill_registry=skill_registry,
             mcp_tools=mcp_manager.allowed_tools(),
+            web_search=request.web_search,
+            use_tools=request.use_tools,
+            web_tools=request.web_tools,
+            selected_tools=request.selected_tools,
         )
     except BaseException:
         await mcp_manager.close()
         raise
+    # Keep auxiliary model calls from tools and answer finalization on the same
+    # model, including when API runs overlap.
+    model_token = selected_ollama_model.set(request.model)
     try:
         guard = ExecutionGuard(execution_context, progress, request_started)
         timeout = aiohttp.ClientTimeout(
@@ -239,6 +248,7 @@ async def execute_local_ai(
             error_code=error_code_for_exception(error),
         )
     finally:
+        selected_ollama_model.reset(model_token)
         await mcp_manager.close()
         await progress.stop()
         await progress.emit("finished", outcome)
