@@ -73,7 +73,7 @@ def print_help(mode: str | None = None) -> None:
     print("  /skill-proposal detect  propose repeated saved-automation workflows for review")
     print("  /skill-proposal show|history|approve|reject|delete <proposal_id>")
     print("  /notifications [ack <event_id>]  inspect or acknowledge the job inbox")
-    print("  Settings: python3 main.py settings (restart processes after saving)")
+    print("  Runtime settings: edit config.yaml, then restart Suto processes")
     print("  /exit  exit suto")
 
 

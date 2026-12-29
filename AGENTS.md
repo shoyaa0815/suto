@@ -14,7 +14,6 @@ venv/bin/python main.py
 venv/bin/python main.py cli
 venv/bin/python main.py api
 venv/bin/python main.py worker
-venv/bin/python main.py settings
 venv/bin/pytest -q
 ```
 

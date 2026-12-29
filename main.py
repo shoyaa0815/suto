@@ -6,13 +6,11 @@ DEFAULT_MODE = "agent"
 
 
 def _parse_args(args: list[str]) -> tuple[str, str]:
-    usage = "usage: python3 main.py [cli|settings|setting|api|worker]"
+    usage = "usage: python3 main.py [cli|api|worker]"
     if not args:
         return "desktop", DEFAULT_MODE
     if args == ["cli"]:
         return "cli", DEFAULT_MODE
-    if args in (["settings"], ["setting"]):
-        return "setting", DEFAULT_MODE
     if args == ["api"]:
         return "api", DEFAULT_MODE
     if args == ["worker"]:
@@ -41,8 +39,6 @@ def main():
               file=sys.stderr)
     if name == "cli":
         from interfaces.cli import run
-    elif name == "setting":
-        from interfaces.web import run
     elif name == "worker":
         from application.worker import run
     else:

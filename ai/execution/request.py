@@ -8,6 +8,8 @@ from application.language import ReplyLanguage, choose_reply_language
 from application.modes import WEB_TOOL_NAMES, get_mode_policy
 from assistant.context import AssistantContext
 from context import ContextManager
+from capabilities.developer.workspace.schemas import CODE_READ_SCHEMA
+from workflows.runtime.code_question import GUIDANCE as SUCODE_GUIDANCE
 from mcp_integration.config import MCPConfig
 from skills import SkillRegistry, builtin_registry
 from tools import (
@@ -191,6 +193,12 @@ def prepare_request(
         if skill.allowed_tools is not None:
             allowed_tools &= frozenset(skill.allowed_tools)
     _, tool_schemas, tool_guidance = get_tools(allowed_tools & native_tools)
+    if execution_context is not None and execution_context.code_evidence is not None:
+        tool_schemas = [
+            CODE_READ_SCHEMA if schema["function"]["name"] == "read_workspace_file" else schema
+            for schema in tool_schemas
+        ]
+        tool_guidance = SUCODE_GUIDANCE
     tool_schemas.extend(
         {
             "type": "function",

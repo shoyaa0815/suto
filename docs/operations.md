@@ -3,11 +3,35 @@
 ## Supported interfaces
 
 `python3 main.py` starts the Tauri desktop, local API, and automation worker
-as separate child processes. Desktop Chat submits text runs through the native
+as separate child processes. SuChat submits text runs through the native
 bridge to the local API and polls for the result. Choose an installed model
 and any allowed tools underneath the message editor. Desktop saves the tool
 selection across messages and restarts. Each run uses the available tools
 selected when the message is sent.
+
+SuChat and SuCode show each tool call under the question while polling for
+the reply. The transcript displays the tool name and execution status.
+
+SuCode submits each question as a read-only Job. The selected directory,
+directory identity, Ollama model, and tool allowlist are stored with the job.
+Start the Desktop and API together via the launcher. The native folder picker
+authorizes the selected directory for new SuCode jobs until the selection is
+cleared, changed, or the Desktop session ends. Each accepted job keeps its
+original directory. The worker checks its identity before execution and when
+opening files. Polling a job through the Desktop API requires the launcher
+credential. A standalone API handles SuCode jobs submitted within its
+configured workspace scope and cannot return jobs submitted through a native
+folder grant.
+SuCode uses the installed models that report both completion and tool calling
+capabilities. It uses the configured Ollama server, or the local Ollama default
+at port 11434 when SuChat uses a different provider. SuCode requests a
+12,288-token context for source excerpts and enables thinking on models that
+report support for it. Its tools skip hidden and sensitive project paths,
+reject symlinks, and bound traversal and output. Read file takes an inclusive
+range and returns up to 200 lines per call. Standard file and line citations
+are checked against the lines returned during that attempt. Failed
+submissions preserve the draft.
+
 The launcher starts the worker after API initialization
 finishes so the two services can open a fresh database in sequence.
 Build the desktop binary with
@@ -63,8 +87,10 @@ Routes:
 | Method | Path | Purpose |
 | --- | --- | --- |
 | GET | `/health` | Process health (`{"status":"ok"}`) |
-| GET | `/desktop/models` | Provider, default model, installed Ollama model list and server status |
-| POST | `/desktop/start` | Start and check both Chat services, returning each service's status |
+| GET | `/desktop/models` | Chat provider, model catalog and, for authenticated Desktop requests, session key status |
+| GET | `/desktop/local-models` | Installed models on local Ollama |
+| POST | `/desktop/start` | Start and check local Ollama and SearXNG. Returns the configured provider's `catalog`, Ollama's `local_catalog`, and `search_error` |
+| POST | `/desktop/api-key` | Set an in-memory SuChat API key with `api_key` and `model`, or clear it with `{}`. Requires the launcher's Desktop token |
 | POST | `/desktop/ollama/start` | Start configured loopback Ollama and return the model list |
 | POST | `/desktop/search/test` | Perform a fixed SearXNG test query |
 | POST | `/runs` | Start a run; JSON `{"message":"...","session_id":"...","skills":["research"]}` |
@@ -77,7 +103,7 @@ characters, and at most eight registry Skill names. Unknown fields and unknown
 Skills are rejected. Optional `model` selects an installed Ollama chat model for
 that run. Optional `web_tools` selects a subset of `search_web`, `fetch_url`,
 and `research`. Optional `web_search: false` disables all three tools for that
-run. Desktop Chat sends `tools` as its explicit allowlist for the current run.
+run. SuChat sends `tools` as its explicit allowlist for the current run.
 It accepts the three web tools and `get_current_datetime`. An empty list
 sends the message without tools. A new request without `session_id` creates a session in the
 existing SQLite conversation tables. A supplied session must belong to the
@@ -132,6 +158,8 @@ existing workflow lifecycle.
 All routes retain the loopback peer, numeric Host, Origin, and POST header
 checks above. Runtime jobs and automation definitions are shared within the
 host's workflow database, as in the CLI; they are not chat-session resources.
+Use the SuCode API for SuCode job results. The general `/jobs` routes apply
+only to other job sources.
 
 | Method | Path | Purpose |
 | --- | --- | --- |
@@ -199,13 +227,20 @@ curl -sS http://127.0.0.1:8766/jobs/job_RETURNED_ID/cancel \
 
 ## Host-managed settings
 
-Non-secret runtime settings and legacy profile defaults live in `config.yaml`; secrets
-remain in `.env`. Activate `venv` as shown in the README, then run
-`python3 main.py settings` to open the local web
-editor. It prints a private sign-in link, validates edits before saving, and
-persists valid settings atomically. Restart Suto after saving so the CLI uses
-the new values.
-Existing personal data and timestamps are not rewritten.
+Edit `config.yaml` for non-secret runtime settings and legacy profile defaults.
+Keep secrets in `.env`. Restart Suto processes after editing to apply the new
+configuration. Desktop **Settings** starts and checks local Ollama and
+SearXNG and lists the installed models. When the runtime uses a remote model
+server, Settings checks local Ollama at `http://localhost:11434`.
+
+Setting or removing a session key opens a fresh SuChat conversation. The
+launcher-authenticated Desktop uses the key for future SuChat requests until
+it is removed or the local API stops. The hosted provider comes from the
+configured OpenAI-compatible runtime, or defaults to `https://api.openai.com/v1`
+when the runtime provider is Ollama. A session key requires HTTPS or a loopback
+provider. Requests use the chosen model ID and send the key in the Authorization
+header. The local API stores the key in memory only. CLI and worker requests use
+the host runtime configuration.
 
 YAML profile values take precedence over the legacy `SUTO_TIMEZONE`,
 `SUTO_LOCALE`, and `SUTO_USER_NAME` environment defaults. Unknown sections,
@@ -278,9 +313,9 @@ configuration grants no write or command permission and adds no tool allowlist.
 | `limits.max_changed_files` | `MAX_CHANGED_FILES` | `10` |
 | `limits.repeated_tool_call_limit` | `REPEATED_TOOL_CALL_LIMIT` | `3` |
 
-Supported providers are `ollama`, `openai`, and `openai-compatible`. API keys
-remain exclusively in `AI_API_KEY` from the environment; `openai` requires a key
-when building the provider. Base URLs must be HTTP(S) without embedded
+Supported providers are `ollama`, `openai`, and `openai-compatible`. Set
+`AI_API_KEY` in the environment for the host runtime. The `openai` provider
+requires a key. Base URLs must be HTTP(S) without embedded
 credentials, query strings or fragments. Secrets/unknown fields, unsupported
 providers, invalid timezones, non-mapping sections, incorrect YAML types,
 non-finite numbers and out-of-range options fail closed without echoing runtime
@@ -302,7 +337,7 @@ setting, no MCP command starts, even if a `mcp.yaml` exists in the working
 directory. The path must identify a regular, non-symlink file no larger than
 32 KiB and must not be group or world writable on POSIX hosts. An explicitly
 configured missing or malformed file fails the AI request closed.
-CLI, settings, and API startup print one generic trust-boundary diagnostic when
+CLI and API startup print one generic trust-boundary diagnostic when
 `SUTO_MCP_CONFIG` is set; it contains no path, command, or secret.
 Set file permissions with `chmod 600 mcp.yaml` on POSIX hosts.
 
@@ -762,37 +797,6 @@ This backend isolates approved commands, not the host AI client or embedding
 requests. It is not a VM, and per-process resource limits are not cgroup-wide
 aggregate accounting. Files legitimately exposed inside the selected workspace
 and runtime are in scope for the approved command.
-
-## Local web settings
-
-Run `python3 main.py settings` to open Suto Settings in the
-default browser. It binds only to `127.0.0.1:8765`.
-The browser opens after the port is listening. If launching the browser fails,
-use the private link printed in the terminal. Ctrl-C or SIGTERM closes the server.
-
-Each launch generates a private sign-in link. Its fragment is exchanged for an
-HttpOnly, SameSite=Strict session cookie and removed from browser history.
-Keep that link private. Restarting the settings editor invalidates previous cookies.
-APIs require that cookie; writes also require an exact local Origin and JSON
-request header. Host validation rejects alternate hostnames. No remote binding,
-public deployment or reverse-proxy mode is provided.
-
-The Settings page edits validated `config.yaml` YAML, including runtime provider,
-model, timezone, workspace and execution limits. `setting` remains an alias for
-`settings`. There is no dashboard or saved-conversation endpoint. Opening the
-editor does not access or create a user database.
-
-Save becomes available when YAML changes and validates before writing. Unknown
-fields, invalid timezones, malformed YAML and files over 32 KiB are rejected.
-Secrets remain in `.env`.
-The editor normalizes formatting and removes comments; a byte-level revision
-check detects changes since load, including external edits. Failed validation or
-conflicts preserve the draft and file; Reload requires confirmation for unsaved
-edits. Persistence reuses the existing atomic settings writer. Restart relevant
-Suto processes to apply saved settings; the editor never restarts them.
-
-Opening the web page does not start AI, automation, or delivery workers.
-Job notifications remain in the CLI; personal reminders are not delivered.
 
 ## Local notifications and verification
 

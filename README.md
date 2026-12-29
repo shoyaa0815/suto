@@ -61,7 +61,7 @@ AI_MODEL=qwen3.5:9b
 
 Never commit `.env` files or API keys to Git.
 For OpenAI, select `provider: openai`, set a model, and put `AI_API_KEY` in `.env`.
-YAML runtime fields override environment fallbacks; secrets remain environment only.
+YAML runtime fields override environment fallbacks.
 
 ## Usage
 
@@ -72,10 +72,19 @@ venv/bin/python main.py
 ```
 
 Use **Settings → Run** to start Ollama and bring the configured SearXNG
-service online. In **Chat**, choose an installed model and open **Tools** to
+service online. In **SuChat**, choose an installed model and open **Tools** to
 choose what the model may use for the message you are composing. Desktop saves
 your tool selection and reuses it until you change it. The conversation stays open
 until you start a new chat or close the window.
+
+In **SuCode**, use **Choose folder** to select a local project. The selection
+grants read access for SuCode in that Desktop session. The picker uses Zenity
+on Linux. Choose an installed Ollama model that supports tool calling, then
+enable at least one of **List files**, **Search
+code**, and **Read file** under **Tools**. Search code and Read file start on.
+Press Enter to send or Shift + Enter for a new line. Look for workspace-relative
+file and line citations in the answer. Use the button beside **Suto** to hide or show
+the navigation sidebar.
 
 Suto uses SearXNG at `http://localhost:8080/search` with the JSON format enabled.
 **Run** can start a preconfigured `suto-searxng` container on the local Docker
@@ -91,7 +100,6 @@ Run each existing interface or service independently with its command:
 
 ```bash
 venv/bin/python main.py cli
-venv/bin/python main.py settings
 venv/bin/python main.py api
 venv/bin/python main.py worker
 ```
@@ -114,10 +122,13 @@ with `SUTO_NOTIFY_CLI=1`; inbox items are persisted while the CLI is closed.
 routes and the existing `/runs` compatibility API remain available. See
 [API operations](docs/operations.md#local-agent-api) for routes and boundaries.
 
-`settings` (also accepted as `setting`) opens a local web editor and prints a
-private sign-in link. Edit validated `config.yaml` YAML, including runtime
-provider, model, timezone, workspace and limits. Save checks for concurrent edits
-and writes atomically; restart Suto processes afterward. Keep secrets in `.env`.
+Use **Start services** in Desktop **Settings** to start local Ollama and SearXNG.
+**Local models** lists the installed models detected by Suto. To use a hosted
+model in SuChat, enter its model ID and API key in Settings. Suto uses OpenAI
+when Ollama is the runtime provider, or the configured OpenAI-compatible
+endpoint otherwise. The session key is held in memory until you remove it or
+close Suto. Edit `config.yaml` for runtime defaults and use `.env` for persistent
+provider credentials.
 
 Chat fallback, personal task/reminder commands, chat Skill activation, voice
 entry and the saved-chat dashboard are retired. Existing personal data and

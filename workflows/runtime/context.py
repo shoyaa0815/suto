@@ -66,6 +66,8 @@ class ExecutionContext:
     budget_check: object | None = None
     budget_seconds: object | None = None
     workspace_is_pinned: bool = False
+    workspace_identity: tuple[int, int] | None = None
+    code_evidence: dict[tuple[str, int], bool] | None = None
 
     def __post_init__(self) -> None:
         if self.sandbox not in {"process", "bwrap"}:

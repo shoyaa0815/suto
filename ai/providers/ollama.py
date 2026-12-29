@@ -11,12 +11,16 @@ from .base import model_response, raise_for_provider_status
 class OllamaProvider:
     name = "ollama"
 
-    def __init__(self, base_url: str, model: str, temperature: float, *, session: aiohttp.ClientSession | None = None) -> None:
+    def __init__(
+        self, base_url: str, model: str, temperature: float, *,
+        session: aiohttp.ClientSession | None = None, context_size: int | None = None,
+    ) -> None:
         url = base_url.rstrip("/")
         self.url = url if url.endswith("/api/chat") else f"{url}/api/chat"
         self.model = model
         self.temperature = temperature
         self.session = session
+        self.context_size = context_size
 
     async def generate(self, request: ModelRequest) -> ModelResponse:
         if self.session is None:
@@ -39,6 +43,8 @@ class OllamaProvider:
     ) -> dict:
         started = time.perf_counter()
         options = {"temperature": self.temperature}
+        if self.context_size is not None:
+            options["num_ctx"] = self.context_size
         if max_output_tokens is not None:
             options["num_predict"] = max_output_tokens
         payload = {

@@ -4,6 +4,7 @@
   --suto-red-hover: #aa374b;
   --suto-on-red: #fff1f3;
   --suto-focus: #f597a5;
+  --suto-button-focus: #b8b8b8;
   --suto-line: #50383f;
   --suto-muted: #cbb8be;
   font-family: Arial, sans-serif;
@@ -15,10 +16,15 @@
 * { box-sizing: border-box; }
 body { margin: 0; }
 button { font: inherit; color: inherit; cursor: pointer; border: 0; }
-button:focus-visible { outline: 2px solid var(--suto-focus); outline-offset: 4px; }
+button:focus-visible { outline: 2px solid var(--suto-button-focus); outline-offset: 4px; }
 
-.topbar { display: flex; align-items: center; height: 80px; padding: 0 22px; }
+.topbar { display: flex; align-items: center; gap: 10px; height: 80px; padding: 0 22px; }
 .brand { padding: 0; background: transparent; font-size: 29px; letter-spacing: -1px; }
+.sidebar-toggle { display: grid; place-items: center; width: 36px; height: 36px; padding: 0; border-radius: 8px; background: transparent; color: var(--suto-muted); }
+.sidebar-toggle:hover { background: #ffffff10; color: #e3e3e3; }
+.sidebar-toggle span { position: relative; width: 18px; height: 14px; border: 1px solid currentColor; border-radius: 3px; }
+.sidebar-toggle span::after { position: absolute; inset: 0 auto 0 5px; border-left: 1px solid currentColor; content: ''; }
+.sidebar-toggle[aria-expanded="true"] span::after { background: currentColor; opacity: 0.35; inset-inline-start: 0; width: 5px; border: 0; }
 .sidebar { position: fixed; inset: 80px auto 0 0; width: 280px; padding: 4px 12px 0 0; }
 .sidebar nav { display: flex; flex-direction: column; gap: 5px; }
 .nav-item {
@@ -35,12 +41,14 @@ button:focus-visible { outline: 2px solid var(--suto-focus); outline-offset: 4px
 .nav-item:focus-visible { outline-offset: -3px; }
 
 main {
-  min-height: calc(100dvh - 80px);
+  --desktop-chrome-height: 80px;
+  min-height: calc(100dvh - var(--desktop-chrome-height));
   margin-left: 298px;
   padding: 24px 26px 48px;
   border-radius: 22px 22px 0 0;
   background: #121212;
 }
+main.sidebar-collapsed { margin-inline: 18px; }
 .page-heading { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 18px; margin-bottom: 32px; }
 h1, h2 { margin: 0; font-weight: 400; }
 h1 { font-size: 28px; line-height: 1.5; }
@@ -69,7 +77,8 @@ select:focus-visible, textarea:focus-visible, input:focus-visible {
   .sidebar { position: static; width: auto; padding: 4px 16px 14px; }
   .sidebar nav { flex-direction: row; flex-wrap: wrap; }
   .nav-item { min-height: 38px; padding: 7px 12px; border-radius: 24px; font-size: 14px; }
-  main { min-height: calc(100dvh - 122px); margin: 0 9px; padding: 20px 16px; }
+  main { --desktop-chrome-height: 122px; margin: 0 9px; padding: 20px 16px; }
+  main.sidebar-collapsed { --desktop-chrome-height: 66px; margin-inline: 9px; }
   .page-heading { margin-bottom: 22px; }
   h1 { font-size: 24px; }
 }

@@ -748,12 +748,12 @@ class JobStore(
             ).fetchall()
         return [attempt for row in rows if (attempt := self._to_attempt(row)) is not None]
 
-    def list_jobs(self, limit: int = 20) -> list[Job]:
+    def list_jobs(self, limit: int = 20, *, exclude_source: str | None = None) -> list[Job]:
         safe_limit = min(max(int(limit), 1), 100)
         with self._connect() as connection:
             rows = connection.execute(
-                "SELECT * FROM jobs ORDER BY created_at DESC LIMIT ?",
-                (safe_limit,),
+                "SELECT * FROM jobs WHERE (? IS NULL OR source IS NOT ?) ORDER BY created_at DESC LIMIT ?",
+                (exclude_source, exclude_source, safe_limit),
             ).fetchall()
         return [job for row in rows if (job := self._to_job(row)) is not None]
 
@@ -876,6 +876,21 @@ class JobStore(
                 (run_id, run_id),
             ).fetchall()
         return [dict(row) for row in rows]
+
+    def list_tool_activity_events(self, owner_id: str, *, job: bool = False) -> list[dict]:
+        scope = "job_id=?" if job else "run_id=?"
+        with self._connect() as connection:
+            rows = connection.execute(
+                f"""SELECT run_id, tool_call_id, event_type, data FROM run_events
+                WHERE {scope}
+                AND event_type IN (
+                    'tool.started', 'tool.completed', 'tool.failed',
+                    'agent.completed', 'agent.failed', 'agent.cancelled', 'agent.waiting_for_approval'
+                )
+                ORDER BY rowid DESC LIMIT 240""",
+                (owner_id,),
+            ).fetchall()
+        return [dict(row) for row in reversed(rows)]
 
     def latest_run_id(self, job_id: str) -> str | None:
         with self._connect() as connection:

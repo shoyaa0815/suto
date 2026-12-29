@@ -9,6 +9,7 @@ from mcp_integration.job_policy import pin_selection, revalidate_selection
 from workflows.library.definitions import automation_options, load_definition_file, reject_detectable_secrets, validate_name, validate_workspace
 from workflows.models import ApprovalRequest, Automation, AutomationVersion, Job, JobResult, JobStatus, MissedRunPolicy, Schedule, ScheduleKind, TriggerEvent
 from workflows.errors import ErrorCode, WorkflowError, tag_error
+from workflows.runtime.code_question import SOURCE as SUCODE_SOURCE, require_desktop_workspace, validate_code_workspace
 from workflows.runtime.checkpoints import checkpoint_failure
 from workflows.runtime.scheduler import Scheduler
 from workflows.storage.store import JobStore
@@ -42,11 +43,14 @@ class JobService:
             return self.worker.ready
         return self.store.diagnostics()["ready"]
 
-    def list_recent(self) -> list[Job]:
-        return self.store.list_jobs()
+    def list_recent(self, *, exclude_source: str | None = None) -> list[Job]:
+        return self.store.list_jobs(exclude_source=exclude_source)
 
     def get(self, job_id: str) -> Job | None:
         return self.store.get_job(job_id)
+
+    def tool_activity_events(self, job_id: str) -> list[dict]:
+        return self.store.list_tool_activity_events(job_id, job=True)
 
     def result(self, job_id: str) -> JobResult | None:
         return self.store.get_job_result(job_id)
@@ -66,6 +70,7 @@ class JobService:
         allow_write: bool = False, allow_command: bool = False,
         source: str = "cli",
         mcp_tools: object = (),
+        code_question: dict | None = None,
     ) -> Job:
         if not isinstance(prompt, str) or not prompt.strip():
             raise WorkflowError(ErrorCode.INVALID_INPUT, "/run requires a task")
@@ -73,11 +78,22 @@ class JobService:
             reject_detectable_secrets(prompt, field="job prompt")
         except ValueError as error:
             raise tag_error(error, ErrorCode.INVALID_INPUT)
-        path = validate_workspace(self.runtime.workspace if workspace is None else workspace)
+        if code_question is not None:
+            if source != SUCODE_SOURCE or allow_write or allow_command or mcp_tools or workspace is None:
+                raise WorkflowError(ErrorCode.INVALID_INPUT, "Invalid SuCode job scope")
+            path = str(workspace)
+            if "folder_identity" in code_question:
+                require_desktop_workspace(path, code_question["folder_identity"])
+            else:
+                path = validate_code_workspace(path, self.runtime.workspace)
+            options = {"code_question": code_question}
+        else:
+            path = validate_workspace(self.runtime.workspace if workspace is None else workspace)
+            options = _selection_options(mcp_tools, path)
         job = self.store.create_job(
             prompt.strip(), source=source, workspace=str(path),
             allow_write=allow_write, allow_command=allow_command,
-            options=_selection_options(mcp_tools, str(path)),
+            options=options,
         )
         if self.worker is not None:
             self.worker.wake()
