@@ -11,7 +11,13 @@ from tempfile import NamedTemporaryFile
 import aiohttp
 from dotenv import load_dotenv
 
-from application.launcher import NATIVE_DESKTOP_BINARY, NATIVE_DESKTOP_BUILD, desktop_binary
+from application.launcher import (
+    NATIVE_DESKTOP_BINARY,
+    NATIVE_DESKTOP_BUILD,
+    NATIVE_LAUNCHER_BINARY,
+    PROJECT_ROOT,
+    desktop_binary,
+)
 from application.runtime_configuration import RuntimeSettings, load_runtime_settings
 from tools.search.web import check_searxng
 
@@ -21,11 +27,13 @@ SEARXNG_CONFIG = Path("data/searxng/settings.yml")
 
 def prepare_desktop() -> None:
     binary = desktop_binary()
-    if binary.is_file() and os.access(binary, os.X_OK):
+    native = binary == NATIVE_DESKTOP_BINARY
+    binaries = (binary, NATIVE_LAUNCHER_BINARY) if native else (binary,)
+    if all(path.is_file() and os.access(path, os.X_OK) for path in binaries):
         print("Using the existing Suto Desktop build.", flush=True)
         return
 
-    if binary == NATIVE_DESKTOP_BINARY:
+    if native:
         subprocess.run(NATIVE_DESKTOP_BUILD, check=True)
     else:
         lock = Path("desktop/package-lock.json")
@@ -37,8 +45,9 @@ def prepare_desktop() -> None:
         ):
             subprocess.run(["npm", "ci", "--prefix", "desktop"], check=True)
         subprocess.run(["npm", "run", "desktop:build", "--prefix", "desktop"], check=True)
-    if not binary.is_file() or not os.access(binary, os.X_OK):
-        raise RuntimeError("The desktop build did not create the Suto launcher binary.")
+    for path in binaries:
+        if not path.is_file() or not os.access(path, os.X_OK):
+            raise RuntimeError(f"The desktop build did not create an executable {path.name}.")
 
 
 async def prepare_model(runtime: RuntimeSettings) -> None:
@@ -143,7 +152,11 @@ def main() -> int:
     except OSError as error:
         print(f"Setup could not access a required command or file ({error.strerror}).", file=sys.stderr)
     else:
-        print("Setup complete. Start Suto with venv/bin/python main.py.")
+        command = (
+            NATIVE_LAUNCHER_BINARY.relative_to(PROJECT_ROOT)
+            if desktop_binary() == NATIVE_DESKTOP_BINARY else "venv/bin/python main.py"
+        )
+        print(f"Setup complete. Start Suto with {command}.")
         return 0
     return 1
 

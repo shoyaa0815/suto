@@ -2932,7 +2932,9 @@ name = "suto-desktop"
 version = "0.1.0"
 dependencies = [
  "eframe",
+ "getrandom",
  "image",
+ "libc",
  "reqwest",
  "rusqlite",
  "serde",

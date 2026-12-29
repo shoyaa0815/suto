@@ -71,12 +71,14 @@ picker. Then run:
 
 ```bash
 SUTO_DESKTOP_NATIVE=1 ./setup.sh
-SUTO_DESKTOP_NATIVE=1 venv/bin/python main.py
+./desktop/native/target/release/suto-launcher
 ```
 
-The preview uses egui and eframe with the same local API and automation worker.
-The default launcher still opens the Tauri Desktop while native compatibility
-is evaluated. Cargo builds the preview directly. Rebuild it after source changes with:
+Run the launcher from the checkout root. The Rust launcher opens the egui
+Desktop and starts the local API and automation worker using `venv/bin/python`.
+Closing the window leaves the services running. Use Ctrl+C to stop them.
+`venv/bin/python main.py` still opens the Tauri Desktop by default. Rebuild the
+native launcher and Desktop after source changes with:
 
 ```bash
 cargo build --locked --release --manifest-path desktop/native/Cargo.toml

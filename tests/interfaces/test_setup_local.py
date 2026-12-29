@@ -79,16 +79,20 @@ async def test_setup_pulls_only_missing_configured_model_and_closes_server(insta
     close.assert_awaited_once()
 
 
-def test_native_setup_builds_with_cargo_and_reuses_the_binary(tmp_path, monkeypatch):
+def test_native_setup_rebuilds_an_existing_desktop_without_the_launcher(tmp_path, monkeypatch):
     binary = tmp_path / "suto-desktop"
+    launcher_binary = tmp_path / "suto-launcher"
+    binary.write_text("#!/bin/sh\n")
+    binary.chmod(0o700)
     monkeypatch.setenv("SUTO_DESKTOP_NATIVE", "1")
     monkeypatch.setattr("application.launcher.NATIVE_DESKTOP_BINARY", binary)
     monkeypatch.setattr(setup_local, "NATIVE_DESKTOP_BINARY", binary)
+    monkeypatch.setattr(setup_local, "NATIVE_LAUNCHER_BINARY", launcher_binary)
 
     def build(_command, *, check):
         assert check
-        binary.write_text("#!/bin/sh\n")
-        binary.chmod(0o700)
+        launcher_binary.write_text("#!/bin/sh\n")
+        launcher_binary.chmod(0o700)
 
     process = Mock(side_effect=build)
     monkeypatch.setattr(setup_local.subprocess, "run", process)

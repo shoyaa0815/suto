@@ -13,6 +13,7 @@ from pathlib import Path
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 DESKTOP_BINARY = PROJECT_ROOT / "desktop/src-tauri/target/release/suto-desktop"
 NATIVE_DESKTOP_BINARY = PROJECT_ROOT / "desktop/native/target/release/suto-desktop"
+NATIVE_LAUNCHER_BINARY = NATIVE_DESKTOP_BINARY.with_name("suto-launcher")
 NATIVE_DESKTOP_BUILD = (
     "cargo", "build", "--locked", "--release", "--manifest-path", "desktop/native/Cargo.toml",
 )

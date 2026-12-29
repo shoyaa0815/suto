@@ -74,10 +74,17 @@ opening the CLI starts no personal delivery loop.
 
 ## Native Desktop preview
 
-Set `SUTO_DESKTOP_NATIVE=1` for both setup and the launcher to use the egui
-preview. Setup builds `desktop/native/target/release/suto-desktop` with Cargo.
-The launcher passes the same session-specific Desktop credential to the preview
-and the local API. Window close, Ctrl+C, and SIGTERM use the lifecycle above.
+Run `SUTO_DESKTOP_NATIVE=1 ./setup.sh` to build the egui preview and its Rust
+launcher. From the checkout root, start it with
+`./desktop/native/target/release/suto-launcher`. The launcher finds the
+`suto-desktop` binary beside itself and starts the local API and worker with the
+checkout's `venv/bin/python`. It passes the same session-specific Desktop
+credential to the preview and the API. The worker starts when the API closes
+its initialization pipe, including when the API exits during startup. Window
+close, Ctrl+C, and SIGTERM use the lifecycle above.
+
+`SUTO_DESKTOP_NATIVE=1 venv/bin/python main.py` also opens the preview through
+the existing Python launcher.
 
 On first launch the preview imports five active preferences from the Tauri
 WebKit localStorage database. These are the selected SuChat model, the selected
