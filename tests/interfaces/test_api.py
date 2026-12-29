@@ -4,10 +4,14 @@ import asyncio
 import json
 import sqlite3
 
+from aiohttp import web
 from aiohttp.test_utils import TestClient, TestServer
 
 from agent import AgentRequest, AgentRuntime
+from ai import config
 from ai.execution import loop
+from application.runtime_configuration import RuntimeSettings
+from interfaces.api.desktop import DesktopSettings
 from interfaces.api.server import HOST, STATE, create_app
 from llm.types import ModelResponse, ToolCall
 from mcp_integration.config import MCPConfig
@@ -175,6 +179,9 @@ async def test_tool_event_and_denied_tool_and_mcp_are_scoped(tmp_path, monkeypat
         await finished(app, direct["run_id"])
         result = await (await client.get(f"/runs/{direct['run_id']}")).json()
         assert result["status"] == "completed"
+        assert result["tool_activity"] == [{
+            "id": f"{direct['run_id']}:1:1", "name": "get_current_datetime", "status": "completed",
+        }]
         events = await (await client.get(f"/runs/{direct['run_id']}/events")).text()
         assert "tool.completed" in events
         assert "tool_call_id" in events
@@ -339,9 +346,88 @@ async def test_model_failure_is_sanitized_and_no_http_type_enters_runtime(tmp_pa
         result = await (await client.get(f"/runs/{run['run_id']}")).json()
         events = await (await client.get(f"/runs/{run['run_id']}/events")).text()
         assert result["status"] == "failed"
+        assert result["tool_activity"] == []
         assert secret not in json.dumps(result) + events
         assert isinstance(observed[0], AgentRequest)
         assert observed[0].metadata == {}
+
+
+async def test_desktop_session_key_reaches_only_desktop_chat_and_local_models_still_show(
+    tmp_path, monkeypatch,
+):
+    requests = []
+    checks = []
+
+    async def completion(request):
+        data = await request.json()
+        requests.append((data["model"], request.headers.get("Authorization")))
+        return web.json_response({"choices": [{"message": {"content": "Model replied"}}]})
+
+    async def ollama(self, path):
+        checks.append((self.runtime.base_url, path))
+        return {"models": [{"name": "qwen:local"}, {"name": "gemma:local"}]}
+
+    async def search():
+        return "Web search unavailable"
+
+    monkeypatch.setattr(DesktopSettings, "_ollama", ollama)
+    monkeypatch.setattr("interfaces.api.desktop._start_search", search)
+    monkeypatch.setattr("ai.executor.load_mcp_config", lambda: MCPConfig(()))
+    monkeypatch.setattr("ai.response.detect_language_code", lambda text: "en")
+    upstream = web.Application()
+    upstream.router.add_post("/v1/chat/completions", completion)
+    async with TestServer(upstream) as provider:
+        base_url = str(provider.make_url("/v1"))
+        runtime = RuntimeSettings(provider="openai-compatible", model="runtime-model", base_url=base_url)
+        monkeypatch.setattr("interfaces.api.server.load_runtime_settings", lambda: runtime)
+        monkeypatch.setattr(config, "AI_PROVIDER", runtime.provider)
+        monkeypatch.setattr(config, "AI_BASE_URL", runtime.base_url)
+        monkeypatch.setattr(config, "AI_MODEL", runtime.model)
+        monkeypatch.setattr(config, "AI_API_KEY", "")
+        app = create_app(database_path=tmp_path / "suto.db", desktop_key="launcher-token")
+        auth = {**HEADERS, "X-Suto-Desktop": "launcher-token"}
+        key = "test-session-provider-key"
+        selection = {"api_key": key, "model": "desktop-model"}
+        async with TestClient(TestServer(app)) as client:
+            assert (await client.post("/desktop/api-key", json=selection, headers=HEADERS)).status == 403
+            response = await client.post("/desktop/api-key", json=selection, headers=auth)
+            assert response.status == 200
+            catalog = await response.json()
+            assert catalog["api_key_active"] and catalog["default_model"] == "desktop-model"
+            assert key not in json.dumps(catalog)
+            assert (await client.post("/desktop/api-key", json={
+                **selection, "api_key": "key with space",
+            }, headers=auth)).status == 400
+
+            local = await (await client.get("/desktop/local-models")).json()
+            assert local["models"] == ["gemma:local", "qwen:local"]
+            services = await (await client.post("/desktop/start", json={}, headers=HEADERS)).json()
+            assert services["local_catalog"] == local
+            assert services["catalog"]["default_model"] == "runtime-model"
+            assert services["search_error"] == "Web search unavailable"
+            assert checks == [("http://localhost:11434", "api/tags")] * 2
+
+            async def chat(headers):
+                response = await client.post("/runs", json={
+                    "message": "Please answer in English: hello", "tools": [],
+                }, headers=headers)
+                assert response.status == 202
+                run = await finished(app, (await response.json())["run_id"])
+                assert run.status == "completed"
+                assert run.result.final_text == "Model replied"
+                events = await (await client.get(f"/runs/{run.id}/events")).text()
+                assert key not in events
+
+            await chat(auth)
+            await chat(HEADERS)
+            cleared = await (await client.post("/desktop/api-key", json={}, headers=auth)).json()
+            assert cleared["api_key_active"] is False
+            assert cleared["default_model"] == "runtime-model"
+            await chat(auth)
+
+    assert requests == [
+        ("desktop-model", f"Bearer {key}"), ("runtime-model", None), ("runtime-model", None),
+    ]
 
 
 async def test_tool_exception_is_sanitized(tmp_path, monkeypatch):
@@ -361,6 +447,9 @@ async def test_tool_exception_is_sanitized(tmp_path, monkeypatch):
         result = await (await client.get(f"/runs/{run['run_id']}")).json()
         events = await (await client.get(f"/runs/{run['run_id']}/events")).text()
         assert result["status"] == "failed"
+        assert result["tool_activity"] == [{
+            "id": f"{run['run_id']}:1:1", "name": "get_current_datetime", "status": "failed",
+        }]
         assert secret not in json.dumps(result) + events
 
 

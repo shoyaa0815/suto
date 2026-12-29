@@ -1,6 +1,7 @@
 """Own the local desktop, API, and worker processes for a launcher session."""
 
 import os
+import secrets
 import select
 import signal
 import subprocess
@@ -13,6 +14,7 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 DESKTOP_BINARY = PROJECT_ROOT / "desktop/src-tauri/target/release/suto-desktop"
 SHUTDOWN_TIMEOUT = 15
 API_INIT_FD = "SUTO_INTERNAL_API_INIT_FD"
+DESKTOP_KEY = "SUTO_INTERNAL_DESKTOP_KEY"
 
 
 def _signal_group(process: subprocess.Popen, signum: signal.Signals) -> None:
@@ -66,12 +68,13 @@ def run() -> int:
     previous_handlers = {signum: signal.signal(signum, request_stop) for signum in signals}
     init_read, init_write = os.pipe()
     try:
-        failed = not _start_process(processes, "Desktop", [str(DESKTOP_BINARY)])
+        desktop_env = {**os.environ, DESKTOP_KEY: secrets.token_hex(32)}
+        failed = not _start_process(processes, "Desktop", [str(DESKTOP_BINARY)], env=desktop_env)
         try:
             if not stopping:
                 api_started = _start_process(
                     processes, "API", [*python, "api"], pass_fds=(init_write,),
-                    env={**os.environ, API_INIT_FD: str(init_write)},
+                    env={**desktop_env, API_INIT_FD: str(init_write)},
                 )
                 failed |= not api_started
         finally:

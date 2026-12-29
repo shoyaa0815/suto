@@ -9,9 +9,7 @@ from main import _parse_args
     [
         ([], ("desktop", "agent")),
         (["cli"], ("cli", "agent")),
-        (["setting"], ("setting", "agent")),
         (["api"], ("api", "agent")),
-        (["settings"], ("setting", "agent")),
         (["worker"], ("worker", "agent")),
     ],
 )
@@ -21,10 +19,10 @@ def test_parse_args_accepts_public_entrypoints(args, expected):
 
 @pytest.mark.parametrize(
     "args",
-    [["chat", "cli"], ["agent", "cli"], ["home"], ["voice"], ["web"], ["setting", "extra"], ["worker", "extra"]],
+    [["chat", "cli"], ["agent", "cli"], ["home"], ["voice"], ["web"], ["setting"], ["settings"], ["worker", "extra"]],
 )
 def test_parse_args_rejects_removed_entrypoints(args):
-    with pytest.raises(SystemExit, match=r"usage: python3 main.py \[cli\|settings\|setting\|api\|worker\]"):
+    with pytest.raises(SystemExit, match=r"usage: python3 main.py \[cli\|api\|worker\]"):
         _parse_args(args)
 
 
@@ -46,19 +44,6 @@ def test_main_starts_the_automation_cli_in_agent_mode(monkeypatch):
     calls = []
     monkeypatch.setattr(main_module.sys, "argv", ["main.py", "cli"])
     monkeypatch.setattr(cli, "run", calls.append)
-
-    main_module.main()
-
-    assert calls == ["agent"]
-
-
-@pytest.mark.parametrize("entry", ["settings", "setting"])
-def test_main_dispatches_settings_interface(monkeypatch, entry):
-    import interfaces.web as web
-
-    calls = []
-    monkeypatch.setattr(main_module.sys, "argv", ["main.py", entry])
-    monkeypatch.setattr(web, "run", calls.append)
 
     main_module.main()
 
@@ -93,18 +78,6 @@ def test_mcp_startup_diagnostic_names_trust_boundary_without_secrets(monkeypatch
 
     monkeypatch.setattr(main_module.sys, "argv", ["main.py", "cli"])
     monkeypatch.setattr(cli, "run", lambda mode: None)
-    monkeypatch.setenv("SUTO_MCP_CONFIG", "/private/mcp.yaml")
-    main_module.main()
-    warning = capsys.readouterr().err
-    assert "trusted local executables" in warning
-    assert "/private/mcp.yaml" not in warning
-
-
-def test_setting_mcp_startup_diagnostic_does_not_expose_config_path(monkeypatch, capsys):
-    import interfaces.web as web
-
-    monkeypatch.setattr(main_module.sys, "argv", ["main.py", "setting"])
-    monkeypatch.setattr(web, "run", lambda mode: None)
     monkeypatch.setenv("SUTO_MCP_CONFIG", "/private/mcp.yaml")
     main_module.main()
     warning = capsys.readouterr().err

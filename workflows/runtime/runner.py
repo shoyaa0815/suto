@@ -6,7 +6,9 @@ from pathlib import Path
 
 from agent import AgentRequest
 from ai import AIExecutionResult, execute_local_ai
-from application.runtime_configuration import load_runtime_settings
+from ai.providers.factory import job_ollama_url
+from application.language import choose_reply_language
+from application.runtime_configuration import load_runtime_settings, sucode_runtime
 
 from .context import (
     COMMAND_TOOLS,
@@ -20,7 +22,8 @@ from .context import (
 from ..models import Job, JobStatus, StepStatus
 from ..errors import ErrorCode, SAFE_MESSAGES, normalize_error_code, error_code_for_exception, safe_error_message
 from ..storage.store import JobStore
-from .options import job_limits
+from .options import job_limits, validate_options
+from .code_question import SOURCE as SUCODE_SOURCE, validate_code_workspace, ground_references, require_desktop_workspace
 from mcp_integration.job_policy import revalidate_selection
 from .checkpoints import checkpoint_error, checkpoint_failure
 from tools.advanced import RETRIEVAL_TOOLS, SUBTASK_TOOLS
@@ -198,6 +201,22 @@ class JobRunner:
                     error_code=failure.error_code,
                 )
                 return
+            code = job.options.get("code_question")
+            ollama_url = None
+            if code is not None or job.source == SUCODE_SOURCE:
+                validate_options(job.options)
+                runtime = sucode_runtime(load_runtime_settings())
+                if (code is None or job.source != SUCODE_SOURCE or job.allow_write
+                        or job.allow_command or job.parent_id):
+                    self.store.block_job(job.id, "Invalid SuCode job scope",
+                                         base_prompt_tokens, base_output_tokens,
+                                         error_code=ErrorCode.PERMISSION_DENIED)
+                    return
+                if "folder_identity" in code:
+                    require_desktop_workspace(job.workspace, code["folder_identity"])
+                else:
+                    validate_code_workspace(job.workspace, runtime.workspace)
+                ollama_url = runtime.base_url
             allowed_tools = READ_ONLY_WORKSPACE_TOOLS
             allowed_tools = allowed_tools | PLANNING_TOOLS
             if job.allow_write:
@@ -212,7 +231,8 @@ class JobRunner:
                 job_id=job.id,
                 workspace=Path(job.workspace),
                 workspace_is_pinned=Path(job.workspace).is_absolute(),
-                allowed_tools=allowed_tools,
+                workspace_identity=tuple(code["folder_identity"]) if code and "folder_identity" in code else None,
+                allowed_tools=frozenset(code["tools"]) if code else allowed_tools,
                 plan_store=self.store,
                 command_event_callback=save_command_event,
                 change_guard_callback=guard_file_change,
@@ -231,7 +251,7 @@ class JobRunner:
                 f"Skill {name} (version {version.version}):\n{version.instructions}"
                 for name, version in skill_versions
             )
-            prompt = self._resume_prompt(job) if job.attempt_count > 1 else job.prompt
+            prompt = self._resume_prompt(job) if job.attempt_count > 1 and not code else job.prompt
             retry_count = job.retry_count - (
                 self.store.schedule_retry_count(job.id)
                 if job.source == "schedule" else 0
@@ -287,6 +307,7 @@ class JobRunner:
                 else:
                     attempt_context = replace(
                         context,
+                        code_evidence={} if code else None,
                         limits=replace(
                             context.limits,
                             max_elapsed_seconds=remaining_seconds,
@@ -294,9 +315,12 @@ class JobRunner:
                             max_tool_calls=remaining_tool_calls,
                         ),
                     )
+                    provider_token = job_ollama_url.set(ollama_url)
                     try:
                         request = AgentRequest(
                             prompt,
+                            model=code["model"] if code else None,
+                            selected_tools=context.allowed_tools if code else None,
                             metadata={
                                 "job_id": job.id,
                                 "source": job.source,
@@ -313,6 +337,7 @@ class JobRunner:
                                 execution_context=attempt_context,
                                 tool_event_callback=save_tool_event,
                                 change_event_callback=save_change_event,
+                                **({"think": True} if code and code.get("think") else {}),
                                 **(
                                     {"skill_instructions": skill_instructions}
                                     if skill_instructions
@@ -331,6 +356,8 @@ class JobRunner:
                             remaining_seconds,
                             error_code=ErrorCode.QUOTA_EXCEEDED,
                         )
+                    finally:
+                        job_ollama_url.reset(provider_token)
                 total_prompt_tokens = base_prompt_tokens + result.prompt_tokens
                 total_output_tokens = base_output_tokens + result.output_tokens
                 can_retry = (
@@ -355,7 +382,8 @@ class JobRunner:
                 retry_count += 1
                 base_prompt_tokens = total_prompt_tokens
                 base_output_tokens = total_output_tokens
-                prompt = self._resume_prompt(job)
+                if not code:
+                    prompt = self._resume_prompt(job)
                 await asyncio.sleep(delay)
         except asyncio.CancelledError:
             current = self.store.get_job(job.id)
@@ -429,7 +457,9 @@ class JobRunner:
                 return
             self.store.complete_job(
                 job.id,
-                result.text,
+                ground_references(
+                    result.text, attempt_context.code_evidence, choose_reply_language(job.prompt).code,
+                ) if attempt_context.code_evidence is not None else result.text,
                 total_prompt_tokens,
                 total_output_tokens,
             )

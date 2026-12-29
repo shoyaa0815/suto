@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import math
 import os
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
@@ -39,6 +39,13 @@ class RuntimeSettings:
     workspace: str = "."
     options: RuntimeOptions = field(default_factory=RuntimeOptions)
     limits: RuntimeLimits = field(default_factory=RuntimeLimits)
+
+
+def sucode_runtime(runtime: RuntimeSettings) -> RuntimeSettings:
+    if runtime.provider == "ollama":
+        return runtime
+    defaults = RuntimeSettings()
+    return replace(runtime, provider="ollama", model=defaults.model, base_url=defaults.base_url)
 
 
 def _mapping(value: object, label: str, keys: set[str]) -> dict:

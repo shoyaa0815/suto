@@ -1,6 +1,5 @@
 """Runtime configuration loading and compatibility at the host boundary."""
 
-from dataclasses import asdict
 import traceback
 
 import pytest
@@ -8,7 +7,6 @@ import yaml
 
 from application.configuration import load_settings, save_settings, update_profile_setting
 from application.runtime_configuration import RuntimeSettings, load_runtime_settings
-from interfaces.web.settings import SettingsEditor
 
 
 @pytest.fixture(autouse=True)
@@ -142,7 +140,7 @@ def test_malformed_environment_fails_closed(monkeypatch, name, value):
         load_runtime_settings()
 
 
-def test_profile_updates_and_dashboard_preserve_runtime_and_keep_secrets_out(tmp_path, monkeypatch):
+def test_profile_updates_preserve_runtime_and_keep_secrets_out(tmp_path, monkeypatch):
     monkeypatch.setenv("AI_API_KEY", "private-token")
     path = write_config(tmp_path, {
         "runtime": {"model": "configured-model", "timezone": "UTC",
@@ -151,12 +149,8 @@ def test_profile_updates_and_dashboard_preserve_runtime_and_keep_secrets_out(tmp
     original = load_settings(path).runtime
     save_settings(update_profile_setting(load_settings(path), "timezone", "Asia/Bangkok"), path)
     assert load_settings(path).runtime == original
-    editor = SettingsEditor(path)
-    snapshot = editor.profile_snapshot()
-    editor.update_profile({**snapshot["profile"], "display_name": "New name"}, snapshot["revision"], save=True)
     assert load_runtime_settings(path) == original
-    assert asdict(load_settings(path).runtime) == asdict(original)
-    assert "private-token" not in editor.snapshot()["yaml"]
+    assert "private-token" not in path.read_text()
     assert "api_key" not in path.read_text()
 
 

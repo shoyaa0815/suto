@@ -7,6 +7,7 @@ from aiohttp import web
 
 from application.automation import AutomationService, JobService, ScheduleService
 from workflows.errors import ErrorCode, SAFE_MESSAGES, WorkflowError, error_code_for_exception, normalize_error_code
+from workflows.runtime.code_question import SOURCE as SUCODE_SOURCE
 from workflows.storage.redaction import redact_value
 
 
@@ -17,7 +18,8 @@ def _error(code: ErrorCode, status: int) -> web.Response:
 
 @web.middleware
 async def runtime_errors(request: web.Request, handler):
-    if request.path.split("/", 2)[1] not in {"jobs", "automations", "schedules"}:
+    if (request.path.split("/", 2)[1] not in {"jobs", "automations", "schedules"}
+            and not request.path.startswith("/desktop/sucode/")):
         return await handler(request)
     try:
         response = await handler(request)
@@ -81,7 +83,7 @@ def add_runtime_routes(
     """Receive services only; this adapter never owns a worker or queries storage."""
     def require_job(request):
         job = jobs.get(request.match_info["job_id"])
-        if job is None:
+        if job is None or job.source == SUCODE_SOURCE:
             raise WorkflowError(ErrorCode.JOB_NOT_FOUND, "Job not found")
         return job
 
@@ -105,20 +107,20 @@ def add_runtime_routes(
         return web.json_response(_job_json(job), status=202)
 
     async def list_jobs(request):
-        return web.json_response({"jobs": [_job_json(job) for job in jobs.list_recent()]})
+        return web.json_response({"jobs": [_job_json(job) for job in jobs.list_recent(exclude_source=SUCODE_SOURCE)]})
 
     async def get_job(request):
         return web.json_response(_job_json(require_job(request)))
 
     async def get_result(request):
-        result = jobs.result(request.match_info["job_id"])
+        result = jobs.result(require_job(request).id)
         if result is None:
             raise WorkflowError(ErrorCode.JOB_NOT_FOUND, "Job not found")
         return web.json_response(asdict(result))
 
     async def cancel_job(request):
         await _body(request, set())
-        return web.json_response(_job_json(jobs.cancel(request.match_info["job_id"])), status=202)
+        return web.json_response(_job_json(jobs.cancel(require_job(request).id)), status=202)
 
     async def list_automations(request):
         return web.json_response({"automations": [asdict(item) for item in automations.list_recent()]})

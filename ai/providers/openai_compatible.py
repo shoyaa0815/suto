@@ -20,6 +20,7 @@ class OpenAICompatibleProvider:
         temperature: float,
         *,
         session: aiohttp.ClientSession | None = None,
+        allow_redirects: bool = True,
     ) -> None:
         url = base_url.rstrip("/")
         self.url = (
@@ -29,6 +30,7 @@ class OpenAICompatibleProvider:
         self.api_key = api_key
         self.temperature = temperature
         self.session = session
+        self.allow_redirects = allow_redirects
 
     async def generate(self, request: ModelRequest) -> ModelResponse:
         if self.session is None:
@@ -114,7 +116,9 @@ class OpenAICompatibleProvider:
         if self.api_key:
             headers["Authorization"] = f"Bearer {self.api_key}"
 
-        async with session.post(self.url, json=payload, headers=headers) as response:
+        async with session.post(
+            self.url, json=payload, headers=headers, allow_redirects=self.allow_redirects,
+        ) as response:
             raise_for_provider_status(response)
             data = await response.json()
         choices = data.get("choices") or []

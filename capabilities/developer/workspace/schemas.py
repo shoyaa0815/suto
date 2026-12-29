@@ -52,6 +52,23 @@ READ_SCHEMA = {
     },
 }
 
+CODE_READ_SCHEMA = {
+    "type": "function",
+    "function": {
+        "name": "read_workspace_file",
+        "description": "Read an inclusive line range from a project text file and return numbered lines.",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "path": {"type": "string", "description": "Workspace-relative file path."},
+                "start_line": {"type": "integer", "minimum": 1},
+                "end_line": {"type": "integer", "minimum": 1, "description": "Long ranges are capped at 200 lines."},
+            },
+            "required": ["path", "start_line", "end_line"],
+        },
+    },
+}
+
 SEARCH_SCHEMA = {
     "type": "function",
     "function": {

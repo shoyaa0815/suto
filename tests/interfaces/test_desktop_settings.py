@@ -8,6 +8,7 @@ from aiohttp.test_utils import TestClient, TestServer
 
 from ai import config
 from application.runtime_configuration import RuntimeSettings
+from interfaces.api.desktop import DesktopSettings
 from interfaces.api.server import STATE, create_app
 from mcp_integration import MCPConfig
 from tools.search import web as search_web
@@ -201,6 +202,9 @@ async def test_start_reports_unsafe_search_binding_without_blocking_model(tmp_pa
     async def check_search():
         raise TimeoutError
 
+    async def start_ollama(self):
+        return ["installed:9b"]
+
     async def docker(*args):
         assert args[0] == "inspect"
         return (
@@ -212,6 +216,7 @@ async def test_start_reports_unsafe_search_binding_without_blocking_model(tmp_pa
     monkeypatch.setattr("interfaces.api.server.load_runtime_settings", lambda: runtime)
     monkeypatch.setattr("interfaces.api.desktop.check_searxng", check_search)
     monkeypatch.setattr("interfaces.api.desktop._docker", docker)
+    monkeypatch.setattr(DesktopSettings, "_start_ollama", start_ollama)
     async with TestClient(TestServer(create_app(database_path=tmp_path / "suto.db"))) as client:
         assert (await client.post("/desktop/start", json={})).status == 403
         response = await client.post("/desktop/start", json={}, headers=HEADERS)
@@ -219,4 +224,5 @@ async def test_start_reports_unsafe_search_binding_without_blocking_model(tmp_pa
         status = await response.json()
         assert status["catalog"]["default_model"] == "configured-model"
         assert status["catalog"]["error"] is None
+        assert status["local_catalog"]["models"] == ["installed:9b"]
         assert "bound to 127.0.0.1:8080" in status["search_error"]

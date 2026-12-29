@@ -2,6 +2,7 @@
 
 from workflows.runtime.context import ExecutionContext
 
+from .code_reading import build_code_read_tools
 from .paths import relative_path, safe_path, sha256, workspace_boundary
 
 MAX_LIST_ENTRIES = 200
@@ -12,6 +13,9 @@ MAX_SEARCH_FILE_BYTES = 1_000_000
 
 
 def build_workspace_read_tools(context: ExecutionContext) -> dict[str, object]:
+    if context.code_evidence is not None:
+        return build_code_read_tools(context)
+
     def list_workspace_files(
         path: str = ".",
         recursive: bool = False,

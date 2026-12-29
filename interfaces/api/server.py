@@ -11,9 +11,10 @@ from aiohttp import web
 
 from agent import AgentRequest, AgentResult
 from ai import execute_local_ai
+from ai.providers.factory import desktop_chat_provider
 from application.configuration import load_settings
 from application.modes import DESKTOP_CHAT_TOOLS, WEB_TOOL_NAMES
-from application.runtime_configuration import load_runtime_settings
+from application.runtime_configuration import RuntimeSettings, load_runtime_settings, sucode_runtime
 from application.automation import AutomationService, JobService, ScheduleService
 from assistant import AssistantContext
 from sessions import SessionService, SessionStore
@@ -22,8 +23,10 @@ from workflows.storage.redaction import redact_text
 from workflows.storage.store import JobStore
 from workflows.storage.runs import SessionBusyError, TERMINAL
 
-from .desktop import DesktopSettings, SettingsError, search_status
+from .desktop import DesktopChatSettings, DesktopSettings, SettingsError, search_status
 from .runtime import add_runtime_routes, runtime_errors
+from .sucode import add_sucode_routes
+from .tool_activity import tool_activity
 
 
 HOST = "127.0.0.1"
@@ -188,10 +191,12 @@ def _public_event(row: dict) -> dict:
     }
 
 
-def create_app(*, database_path=None, store=None, executor=execute_local_ai):
+def create_app(*, database_path=None, store=None, executor=execute_local_ai, desktop_key=None):
     """Create one in-process local API; tests may inject a store or fake executor."""
     runtime = load_runtime_settings()
     desktop = DesktopSettings(runtime)
+    local_services = desktop if desktop.is_local_ollama else DesktopSettings(RuntimeSettings())
+    chat_settings = DesktopChatSettings(desktop, desktop_key)
     profile = load_settings().profile
     store = store or JobStore(database_path or os.environ.get("SUTO_DB_PATH", "data/suto.db"))
     store.recover_interrupted_runs()
@@ -213,11 +218,26 @@ def create_app(*, database_path=None, store=None, executor=execute_local_ai):
     async def health(request):
         return web.json_response({"status": "ok"})
 
+    async def start_services(request):
+        if local_services is desktop:
+            local_catalog, search_error = await local_services.start_services()
+            catalog = local_catalog
+        else:
+            (local_catalog, search_error), catalog = await asyncio.gather(
+                local_services.start_services(), desktop.model_catalog(),
+            )
+        return web.json_response({
+            "catalog": catalog, "local_catalog": local_catalog, "search_error": search_error,
+        })
+
     async def create_run(request):
         options = await _body(request)
         message, session_id, selected = options.message, options.session_id, options.skills
         model = options.model
+        connection = chat_settings.connection_for(request)
         use_tools = True
+        if connection is not None and model is not None:
+            return SettingsError("Refresh the chat model after changing API key settings.", 400).response()
         if model is not None:
             try:
                 use_tools = await desktop.model_supports_tools(model)
@@ -259,6 +279,7 @@ def create_app(*, database_path=None, store=None, executor=execute_local_ai):
 
         async def execute():
             run.status = "running"
+            provider_token = desktop_chat_provider.set(connection)
             try:
                 store.start_agent_run(run.id)
                 history = state["sessions"].before_prompt(session.id, user.id)
@@ -302,6 +323,7 @@ def create_app(*, database_path=None, store=None, executor=execute_local_ai):
                 run.status = "failed"
                 run.result = AgentResult(session.id, "Request failed.", "failed", error="failed")
             finally:
+                desktop_chat_provider.reset(provider_token)
                 store.finish_agent_run(
                     run.id, run.status,
                     final_text=run.result.final_text if run.result else "Request failed.",
@@ -337,7 +359,13 @@ def create_app(*, database_path=None, store=None, executor=execute_local_ai):
         return record
 
     async def get_run(request):
-        return web.json_response(_stored_run_json(find_run(request)))
+        record = find_run(request)
+        response = _stored_run_json(record)
+        response["tool_activity"] = tool_activity(
+            store.list_tool_activity_events(record["id"]),
+            active=record["status"] in {"queued", "running"},
+        )
+        return web.json_response(response)
 
     async def cancel_run(request):
         record = find_run(request)
@@ -390,20 +418,26 @@ def create_app(*, database_path=None, store=None, executor=execute_local_ai):
             await asyncio.gather(*tasks, return_exceptions=True)
 
     app.router.add_get("/health", health)
-    app.router.add_get("/desktop/models", desktop.models)
-    app.router.add_post("/desktop/start", desktop.start_services)
+    app.router.add_get("/desktop/models", chat_settings.models)
+    app.router.add_get("/desktop/local-models", local_services.models)
+    app.router.add_post("/desktop/api-key", chat_settings.set_key)
+    app.router.add_post("/desktop/start", start_services)
     app.router.add_post("/desktop/ollama/start", desktop.start_ollama)
     app.router.add_post("/desktop/search/test", search_status)
     app.router.add_post("/runs", create_run)
     app.router.add_get("/runs/{run_id}", get_run)
     app.router.add_get("/runs/{run_id}/events", events)
     app.router.add_post("/runs/{run_id}/cancel", cancel_run)
+    jobs = JobService(store, runtime=runtime)
+    add_sucode_routes(app, jobs, DesktopSettings(sucode_runtime(runtime)), desktop_key=desktop_key)
     add_runtime_routes(
-        app, jobs=JobService(store, runtime=runtime), automations=AutomationService(store),
+        app, jobs=jobs, automations=AutomationService(store),
         schedules=ScheduleService(store, runtime=runtime),
     )
     app.on_cleanup.append(cleanup)
     app.on_cleanup.append(desktop.close)
+    if local_services is not desktop:
+        app.on_cleanup.append(local_services.close)
     return app
 
 
@@ -411,7 +445,7 @@ def run(mode="agent", *, init_fd: int | None = None):
     if mode != "agent":
         raise ValueError("API supports agent mode only")
     try:
-        app = create_app()
+        app = create_app(desktop_key=os.environ.pop("SUTO_INTERNAL_DESKTOP_KEY", None))
     finally:
         if init_fd is not None:
             os.close(init_fd)
