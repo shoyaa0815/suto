@@ -12,9 +12,19 @@ from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 DESKTOP_BINARY = PROJECT_ROOT / "desktop/src-tauri/target/release/suto-desktop"
+NATIVE_DESKTOP_BINARY = PROJECT_ROOT / "desktop/native/target/release/suto-desktop"
+NATIVE_DESKTOP_BUILD = (
+    "cargo", "build", "--locked", "--release", "--manifest-path", "desktop/native/Cargo.toml",
+)
 SHUTDOWN_TIMEOUT = 15
 API_INIT_FD = "SUTO_INTERNAL_API_INIT_FD"
 DESKTOP_KEY = "SUTO_INTERNAL_DESKTOP_KEY"
+
+
+def desktop_binary() -> Path:
+    if os.environ.get("SUTO_DESKTOP_NATIVE") == "1":
+        return NATIVE_DESKTOP_BINARY
+    return DESKTOP_BINARY
 
 
 def _signal_group(process: subprocess.Popen, signum: signal.Signals) -> None:
@@ -45,11 +55,12 @@ def _start_process(processes, name, command, **options) -> bool:
         )
     except OSError as error:
         print(f"{name} could not start ({error.strerror}).", file=sys.stderr, flush=True)
-        if name == "Desktop" and not DESKTOP_BINARY.is_file():
-            print(
-                "Build the desktop with npm ci --prefix desktop and npm run desktop:build --prefix desktop.",
-                file=sys.stderr, flush=True,
+        if name == "Desktop" and not Path(command[0]).is_file():
+            build = (
+                " ".join(NATIVE_DESKTOP_BUILD) if Path(command[0]) == NATIVE_DESKTOP_BINARY
+                else "npm ci --prefix desktop and npm run desktop:build --prefix desktop"
             )
+            print(f"Build the desktop with {build}.", file=sys.stderr, flush=True)
         return False
     print(f"{name} process started.", flush=True)
     return True
@@ -69,7 +80,7 @@ def run() -> int:
     init_read, init_write = os.pipe()
     try:
         desktop_env = {**os.environ, DESKTOP_KEY: secrets.token_hex(32)}
-        failed = not _start_process(processes, "Desktop", [str(DESKTOP_BINARY)], env=desktop_env)
+        failed = not _start_process(processes, "Desktop", [str(desktop_binary())], env=desktop_env)
         try:
             if not stopping:
                 api_started = _start_process(

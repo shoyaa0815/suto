@@ -47,10 +47,10 @@ continue running, and the launcher exits with status 1 if it observed a
 failure. A separately started API or worker keeps its own lifecycle and is
 subject to the existing port or database lock checks.
 
-**Settings → Run** starts or checks the model server and SearXNG together.
+**Settings → Start services** starts or checks the model server and SearXNG together.
 For a loopback HTTP Ollama configuration, the API starts `ollama serve` from
 PATH and waits for the model list. The API stops the Ollama process it started
-during shutdown. Install models with `ollama pull` and use Run to reload the
+during shutdown. Install models with `ollama pull` and use Refresh models to reload the
 list. Other providers use the model in the host runtime configuration.
 
 `./setup.sh` prepares the desktop dependencies and provisions SearXNG on Linux.
@@ -62,7 +62,7 @@ the configured model when missing and stops any temporary Ollama server it start
 
 SearXNG must answer JSON requests at `http://localhost:8080/search`.
 Include `json` in its `search.formats`. The desktop uses a running instance
-when available. Otherwise, Run starts an existing non-privileged Docker container
+when available. If the endpoint is unavailable, **Start services** starts an existing non-privileged Docker container
 named `suto-searxng` using `searxng/searxng:latest` on the local Docker daemon,
 with `127.0.0.1:8080` as its sole published port. The container retains its
 host-managed lifecycle. See [SearXNG container setup](https://docs.searxng.org/admin/installation-docker.html).
@@ -71,6 +71,35 @@ host-managed lifecycle. See [SearXNG container setup](https://docs.searxng.org/a
 personal task/reminder commands, chat Skill routing and the saved-chat dashboard
 are retired. Legacy modules and stored personal data remain for compatibility;
 opening the CLI starts no personal delivery loop.
+
+## Native Desktop preview
+
+Set `SUTO_DESKTOP_NATIVE=1` for both setup and the launcher to use the egui
+preview. Setup builds `desktop/native/target/release/suto-desktop` with Cargo.
+The launcher passes the same session-specific Desktop credential to the preview
+and the local API. Window close, Ctrl+C, and SIGTERM use the lifecycle above.
+
+On first launch the preview imports five active preferences from the Tauri
+WebKit localStorage database. These are the selected SuChat model, the selected
+SuCode model, SuChat tools, sidebar visibility, and Enter-to-send. The import
+reads the database under `$XDG_DATA_HOME/app.suto.desktop/localstorage` (or
+`~/.local/share/app.suto.desktop/localstorage`) and saves the result in
+`$XDG_CONFIG_HOME/suto-desktop/preferences.json` (or
+`~/.config/suto-desktop/preferences.json`). Existing native preferences take
+precedence. Subsequent changes in either client are local to that client.
+Retired preview model and per-tool flags in old profiles have no effect in the
+current Tauri UI and are skipped. A missing legacy database starts Desktop
+with default preferences. If the database is unreadable, Settings shows an
+import error and defaults are used for that launch. The import retries at the
+next launch. Drafts, transcripts, workspace selections, and SuChat API keys
+are session state. The provider key is held in the API process for that
+launcher session.
+
+The preview uses system Fontconfig for Thai glyphs. Text can wrap differently
+from WebKit, especially Thai text without spaces. The native text editor and
+transcript use egui selection, and control spacing and focus indicators differ.
+The Tauri launcher is the default pending verification of Thai input methods
+and clipboard behavior in a regular Wayland desktop session.
 
 ## Local agent API
 

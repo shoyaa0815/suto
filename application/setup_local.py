@@ -11,7 +11,7 @@ from tempfile import NamedTemporaryFile
 import aiohttp
 from dotenv import load_dotenv
 
-from application.launcher import DESKTOP_BINARY
+from application.launcher import NATIVE_DESKTOP_BINARY, NATIVE_DESKTOP_BUILD, desktop_binary
 from application.runtime_configuration import RuntimeSettings, load_runtime_settings
 from tools.search.web import check_searxng
 
@@ -20,20 +20,24 @@ SEARXNG_CONFIG = Path("data/searxng/settings.yml")
 
 
 def prepare_desktop() -> None:
-    if DESKTOP_BINARY.is_file() and os.access(DESKTOP_BINARY, os.X_OK):
+    binary = desktop_binary()
+    if binary.is_file() and os.access(binary, os.X_OK):
         print("Using the existing Suto Desktop build.", flush=True)
         return
 
-    lock = Path("desktop/package-lock.json")
-    installed_lock = Path("desktop/node_modules/.package-lock.json")
-    if (
-        not Path("desktop/node_modules/.bin/tauri").is_file()
-        or not installed_lock.is_file()
-        or installed_lock.stat().st_mtime_ns < lock.stat().st_mtime_ns
-    ):
-        subprocess.run(["npm", "ci", "--prefix", "desktop"], check=True)
-    subprocess.run(["npm", "run", "desktop:build", "--prefix", "desktop"], check=True)
-    if not DESKTOP_BINARY.is_file() or not os.access(DESKTOP_BINARY, os.X_OK):
+    if binary == NATIVE_DESKTOP_BINARY:
+        subprocess.run(NATIVE_DESKTOP_BUILD, check=True)
+    else:
+        lock = Path("desktop/package-lock.json")
+        installed_lock = Path("desktop/node_modules/.package-lock.json")
+        if (
+            not Path("desktop/node_modules/.bin/tauri").is_file()
+            or not installed_lock.is_file()
+            or installed_lock.stat().st_mtime_ns < lock.stat().st_mtime_ns
+        ):
+            subprocess.run(["npm", "ci", "--prefix", "desktop"], check=True)
+        subprocess.run(["npm", "run", "desktop:build", "--prefix", "desktop"], check=True)
+    if not binary.is_file() or not os.access(binary, os.X_OK):
         raise RuntimeError("The desktop build did not create the Suto launcher binary.")
 
 

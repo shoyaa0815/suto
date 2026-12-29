@@ -23,6 +23,7 @@ class Process:
 
 
 def test_closing_desktop_leaves_services_running_until_interrupt(monkeypatch, capsys):
+    monkeypatch.delenv("SUTO_DESKTOP_NATIVE", raising=False)
     api, worker, desktop = Process(11), Process(12), Process(13, 0)
     launched = iter([desktop, api, worker])
     commands = []
@@ -68,6 +69,7 @@ def test_closing_desktop_leaves_services_running_until_interrupt(monkeypatch, ca
 
 
 def test_startup_failures_do_not_prevent_other_children_from_running(monkeypatch, capsys):
+    monkeypatch.delenv("SUTO_DESKTOP_NATIVE", raising=False)
     commands = []
 
     def spawn(command, **_options):
@@ -103,3 +105,29 @@ def test_stalled_child_is_killed_after_grace_period(monkeypatch):
 
     assert signals == [(11, signal.SIGTERM), (11, signal.SIGKILL)]
     assert child.waited
+
+
+def test_native_preview_uses_same_launcher_key_and_shutdown(monkeypatch):
+    desktop, api, worker = Process(21), Process(22), Process(23)
+    calls = []
+
+    def spawn(command, **options):
+        calls.append((command, options))
+        return {str(launcher.NATIVE_DESKTOP_BINARY): desktop, "api": api, "worker": worker}[command[-1]]
+
+    def signal_process(pid, signum):
+        assert signum == signal.SIGTERM
+        {21: desktop, 22: api, 23: worker}[pid].status = 0
+
+    monkeypatch.setenv("SUTO_DESKTOP_NATIVE", "1")
+    monkeypatch.delenv(launcher.DESKTOP_KEY, raising=False)
+    monkeypatch.setattr(launcher.subprocess, "Popen", spawn)
+    monkeypatch.setattr(launcher.os, "killpg", signal_process)
+    monkeypatch.setattr(launcher.time, "sleep", lambda _: signal.raise_signal(signal.SIGINT))
+
+    assert launcher.run() == 0
+    assert [command[-1] for command, _ in calls] == [str(launcher.NATIVE_DESKTOP_BINARY), "api", "worker"]
+    key = calls[0][1]["env"][launcher.DESKTOP_KEY]
+    assert len(key) == 64 and calls[1][1]["env"][launcher.DESKTOP_KEY] == key
+    assert "env" not in calls[2][1]
+    assert all(process.waited for process in (desktop, api, worker))
