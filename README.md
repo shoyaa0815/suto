@@ -63,6 +63,28 @@ Never commit `.env` files or API keys to Git.
 For OpenAI, select `provider: openai`, set a model, and put `AI_API_KEY` in `.env`.
 YAML runtime fields override environment fallbacks.
 
+### Native Rust Desktop preview on Linux
+
+Install Rust 1.95 or newer, a C compiler, `pkg-config`, OpenGL/EGL drivers,
+Fontconfig, a Thai font such as Noto Sans Thai, and Zenity for the SuCode folder
+picker. Then run:
+
+```bash
+SUTO_DESKTOP_NATIVE=1 ./setup.sh
+SUTO_DESKTOP_NATIVE=1 venv/bin/python main.py
+```
+
+The preview uses egui and eframe with the same local API and automation worker.
+The default launcher still opens the Tauri Desktop while native compatibility
+is evaluated. Cargo builds the preview directly. Rebuild it after source changes with:
+
+```bash
+cargo build --locked --release --manifest-path desktop/native/Cargo.toml
+cargo test --locked --manifest-path desktop/native/Cargo.toml
+```
+
+See [native preferences and compatibility](docs/operations.md#native-desktop-preview).
+
 ## Usage
 
 After setup, start the desktop, local API, and automation worker:
@@ -71,7 +93,7 @@ After setup, start the desktop, local API, and automation worker:
 venv/bin/python main.py
 ```
 
-Use **Settings → Run** to start Ollama and bring the configured SearXNG
+Use **Settings → Start services** to start Ollama and bring the configured SearXNG
 service online. In **SuChat**, choose an installed model and open **Tools** to
 choose what the model may use for the message you are composing. Desktop saves
 your tool selection and reuses it until you change it. The conversation stays open
@@ -87,7 +109,7 @@ file and line citations in the answer. Use the button beside **Suto** to hide or
 the navigation sidebar.
 
 Suto uses SearXNG at `http://localhost:8080/search` with the JSON format enabled.
-**Run** can start a preconfigured `suto-searxng` container on the local Docker
+**Start services** can start a preconfigured `suto-searxng` container on the local Docker
 daemon when needed. See [desktop service setup](docs/operations.md#supported-interfaces)
 and the
 [SearXNG search API documentation](https://docs.searxng.org/dev/search_api.html).

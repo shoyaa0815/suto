@@ -77,3 +77,21 @@ async def test_setup_pulls_only_missing_configured_model_and_closes_server(insta
         assert pull.call_args.kwargs["env"]["OLLAMA_HOST"] == "127.0.0.1:11435"
         models.assert_awaited_once()
     close.assert_awaited_once()
+
+
+def test_native_setup_builds_with_cargo_and_reuses_the_binary(tmp_path, monkeypatch):
+    binary = tmp_path / "suto-desktop"
+    monkeypatch.setenv("SUTO_DESKTOP_NATIVE", "1")
+    monkeypatch.setattr("application.launcher.NATIVE_DESKTOP_BINARY", binary)
+    monkeypatch.setattr(setup_local, "NATIVE_DESKTOP_BINARY", binary)
+
+    def build(_command, *, check):
+        assert check
+        binary.write_text("#!/bin/sh\n")
+        binary.chmod(0o700)
+
+    process = Mock(side_effect=build)
+    monkeypatch.setattr(setup_local.subprocess, "run", process)
+    setup_local.prepare_desktop()
+    setup_local.prepare_desktop()
+    process.assert_called_once_with(setup_local.NATIVE_DESKTOP_BUILD, check=True)
